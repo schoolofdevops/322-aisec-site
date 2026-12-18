@@ -15,11 +15,6 @@ This course is written for **DevOps, platform, cloud and security engineers, and
 - Has used an LLM chat assistant; no machine learning background needed
 - Not assumed: a security background, model training, or Kubernetes (Project 12 states its own prerequisites)
 
-{/*
-  AUTHORING: replace prereq_knowledge_md with a short bulleted list of concrete, verifiable skills the
-  learner must already have (framed as "you can X without a reference"), plus a one-line pointer to a
-  foundational course if they don't. Keep it domain-specific to this course — do NOT re-teach it here.
-*/}
 
 ## System requirements
 
@@ -67,19 +62,14 @@ timeout because a mounted file silently becomes an empty directory inside the VM
 
 ```text
 322-aisec-labs/
-├── labs/
-│   ├── clusters/     # environment-profile library (if this course uses shared environments)
-│   ├── tools/        # any live domain tooling shipped with the course
-│   └── mN/           # per-module materials: manifests/configs + checks.json
-└── ...               # (site source + planning docs live in the private src repo, not here)
+└── labs/
+    └── m1/     # Module 1: the architecture, the worksheet and the reference threat model
 ```
 
-{/*
-  AUTHORING: adjust this tree to the actual labs/ layout this course scaffolds. Keep it to the two or
-  three directories a learner actually touches. Never reference the private src repo here.
-*/}
+Each module adds its own folder when it is published. The [course roadmap](../roadmap.md) shows what is available.
+
 
 ## Next step
 
-Head to [Environment](environment.md) to install the toolchain and run the verification probe. Do not
-start Module 1 until every probe command passes.
+Module 1 needs no tools, so you can start it now. Before Module 2, go to [Environment](environment.md), install
+the tools and run the checks there.

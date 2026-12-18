@@ -8,7 +8,7 @@ in this course was validated against exactly this toolchain.
 
 The lab environment for this course is **local Docker Compose environment**. You need these tools:
 
-**Lab tools** (verified by the Phase-0 probe):
+**Lab tools** (checked by the commands under Verify your setup):
 
 - **docker** — probe: `docker version`
 - **docker compose** (≥ 2.20) — probe: `docker compose version`
@@ -16,14 +16,18 @@ The lab environment for this course is **local Docker Compose environment**. You
 - **curl** — probe: `curl --version`
 - **jq** — probe: `jq --version`
 
-- **Spine:** `labs/findesk` (FinDesk application checkpoints: one Docker Compose project, with a start checkpoint and a reference checkpoint per project, per-module)
+- **Lab application:** FinDesk, one Docker Compose project in the labs repository. Each project has a start checkpoint, a reference checkpoint and a reset command.
 
-Every lab runs on a laptop with a Docker-compatible engine and Docker Compose. No API key is needed to start: every project runs in replay mode, where the model turns come from a labelled recording. For live mode the learner adds one API key for a hosted LLM with an OpenAI-compatible chat endpoint; the setup page shows how to set the base URL, key and model, how to run the connection check, and what each project costs to run. Project 08 needs live mode. Embeddings run locally in a container. Each project has its own start checkpoint and a reset command, so a learner can begin any project without doing the earlier ones. Checkers test enforcement (an HTTP status, a database row, a log line), never a model's opinion of itself. Deterministic policy results are reported apart from repeated model evaluations. Project 12 also needs kind and kubectl and says so in its prerequisites. All data is synthetic and all payments are simulated. Labs follow planning/quality/LAB-AUTHORING.md (the author's lab-writing rules). The lab page of each module is its project page (sidebar label "Project NN: ..."), modelled on the 306 course project pages: scenario, milestone and time, a flow image of the project, numbered steps with expected output, Check your work, What the check does not prove, Summary, optional sections, teardown.
+Every project runs on a laptop with a Docker-compatible engine and Docker Compose. No API key is needed to start:
+each project can run in replay mode, where the model's answers come from a recording, and the page and the terminal
+say so. Live mode uses your own API key for a hosted LLM; the first project page shows how to set it and what a run
+costs. All data is synthetic and all payments are simulated.
 
-{/*
-  The block above is filled by the scaffold from course.config lab.tools (name + purpose + version).
-  Keep the tools list authoritative there — do NOT hardcode a domain toolchain in this template.
-*/}
+:::note[Module 1 needs none of this]
+
+The Module 1 exercise is done on paper or in a text editor. Install the tools before you start Module 2.
+
+:::
 
 ## Install order
 
@@ -33,11 +37,9 @@ tool has no dependency, order among those does not matter.
 ### macOS (Homebrew)
 
 ```bash
-# docker: add the exact install command for this OS
-# docker compose: add the exact install command for this OS
-# git: add the exact install command for this OS
-# curl: add the exact install command for this OS
-# jq: add the exact install command for this OS
+# Docker Desktop includes the docker CLI and docker compose
+brew install --cask docker
+brew install git curl jq
 ```
 
 ### Linux — and Windows WSL2 (run inside your Ubuntu terminal)
@@ -45,19 +47,13 @@ tool has no dependency, order among those does not matter.
 Substitute `arm64` for `amd64` in any download URL if you are on an ARM machine.
 
 ```bash
-# docker: add the exact install command for this OS
-# docker compose: add the exact install command for this OS
-# git: add the exact install command for this OS
-# curl: add the exact install command for this OS
-# jq: add the exact install command for this OS
+# Docker Engine and the compose plugin, from Docker's convenience script
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"   # log out and back in after this
+sudo apt-get update && sudo apt-get install -y git curl jq   # Ubuntu, Debian, WSL2
+# Fedora: sudo dnf install -y git curl jq
 ```
 
-{/*
-  AUTHORING: install_macos / install_linux come from the per-tool install recipes in course.config
-  lab.tools. If a tool needs a GUI app (a runtime/VM manager, etc.), add a short "Step 0" section here
-  with the exact preference toggles a learner must set, and a :::warning for the single most common
-  misconfiguration (this is where the real learner-QA pain lives).
-*/}
 
 ## Verify your setup
 
@@ -72,9 +68,9 @@ curl --version
 jq --version
 ```
 
-Each probe must return without error and print a version. Compare against the expected-shape table the
-scaffold generates from `lab.tools` (name → probe → expected output shape). If any probe fails, fix it
-before continuing — the first module assumes all of them pass.
+Each command must return without an error and print a version. `docker compose version` must print 2.20 or later.
+If a command fails, fix it before you start the first project. Module 1 needs none of these tools: its exercise is
+done on paper or in a text editor.
 
 ## Troubleshooting
 
@@ -119,9 +115,3 @@ first on `PATH` for your lab sessions (e.g. `export PATH="/opt/homebrew/bin:$PAT
 add it to your shell rc file.
 
 :::
-
-{/*
-  AUTHORING: keep the four gotchas above (they are learner-QA-proven and largely domain-agnostic).
-  ADD any course-specific gotcha discovered during lab validation or learner QA here — this section is
-  meant to grow.
-*/}

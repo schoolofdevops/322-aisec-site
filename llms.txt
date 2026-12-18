@@ -12,7 +12,7 @@
 ## M1 · Introduction to AI Security: Introduction to AI Security
 
 - [Lesson: Introduction to AI Security](https://schoolofdevops.github.io/322-aisec-site/docs/m1-introduction-to-ai-security/lesson.md)
-- [Lab: Introduction to AI Security](https://schoolofdevops.github.io/322-aisec-site/docs/m1-introduction-to-ai-security/lab.md)
+- [Optional exercise: Threat model an AI application](https://schoolofdevops.github.io/322-aisec-site/docs/m1-introduction-to-ai-security/lab.md)
 ## M2 · Prompt Injection Defense for an LLM Assistant: Prompt Injection Defense for an LLM Assistant
 
 - [Lesson: Prompt Injection Defense for an LLM Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m2-p01-prompt-injection-defense/lesson.md)
