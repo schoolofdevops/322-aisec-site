@@ -1,0 +1,37 @@
+# Course roadmap
+
+This course grows. Each module is published when its lesson, its project and its checks are finished and tested.
+This page shows what you can do today and what is planned.
+
+**Available** means the module is published with its lesson, project and quiz. **Planned** means it is on the
+roadmap and not published yet. No dates are promised for planned modules; they are added one at a time, and each
+addition is recorded in the change log below.
+
+| Module | Topic | Project | Status |
+|---|---|---|---|
+| M1 | Introduction to AI Security | Optional exercise | In production |
+| M2 | Prompt Injection Defense for an LLM Assistant | Project 01 | In production |
+| M3 | Data Leakage Prevention in a RAG Assistant | Project 02 | In production |
+| M4 | Agent Permissions and Action Authorization | Project 03 | In production |
+| M5 | MCP Integration Security | Project 04 | In production |
+| M6 | AI Coding Assistant and Repository Access Security | Project 05 | Planned |
+| M7 | AI Component and Dependency Verification | Project 06 | Planned |
+| M8 | Financial API Hardening Against Automated Abuse | Project 07 | Planned |
+| M9 | Repeatable AI Security Evaluations | Project 08 | Planned |
+| M10 | Security Alert Triage with a Constrained AI Assistant | Project 09 | In production |
+| M11 | Incident Investigation and Containment | Project 10 | Planned |
+| M12 | AI Security Checks in CI/CD | Project 11 | In production |
+| M13 | Runtime Hardening on Docker and Kubernetes | Project 12 | Planned |
+| M14 | Model API Misuse Detection and Usage Limits | Project 13 | Planned |
+| M15 | Financial-Services AI Security Assessment | Project 14 | Planned |
+
+"In production" marks the modules of the first release. They change to Available when the release is published.
+
+Each project starts from its own checkpoint, so you can begin any available project without doing the ones before
+it. Each project page lists what it assumes.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-18 | Roadmap created. Nothing is published yet. |
