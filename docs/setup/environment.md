@@ -21,8 +21,8 @@ The lab environment for this course is **local Docker Compose environment**. You
 Every project runs on a laptop with a Docker-compatible engine and Docker Compose. No API key is needed to start:
 each project can run in replay mode, where the model's answers come from a hand-written trace, labelled as such on the page and in the terminal.
 Live mode uses your own API key for a hosted LLM. The first project page shows how to set it. What a run costs
-depends on your provider and model; measured figures will be added when live mode is validated against a real
-model. Live mode has not been validated in this release. All data is synthetic and all payments are simulated.
+depends on your provider and model; each project page gives the token counts measured when it was validated.
+All data is synthetic and all payments are simulated.
 
 :::note[Module 1 needs none of this]
 
@@ -124,14 +124,17 @@ findesk: the app did not become healthy; run ./findesk logs
 
 **Replay mode** is the default and needs no key. The model's turns come from a hand-written trace in `replay/`,
 and FinDesk labels every replayed turn. **Live mode** sends the model's turns to an OpenAI-compatible chat endpoint
-that supports tool calling, using your own key. Live mode has not been validated against a real model in this
-release, so treat it as provided as is. To try it, edit `.env` and set these four values, then run `./findesk up`
-again:
+that supports tool calling, using your own key. To use it, edit `.env` and set these four values, then run
+`./findesk up` again:
 
 - `LLM_MODE=live`
 - `LLM_BASE_URL`: the endpoint of your provider
 - `LLM_API_KEY`: your key. Keep it in `.env` only and never commit it
 - `LLM_MODEL`: a model on that endpoint that supports tool calling
+
+Live mode was validated on 18 December 2026 with `LLM_BASE_URL=https://api.anthropic.com/v1/` and
+`LLM_MODEL=claude-haiku-5-5`. Other OpenAI-compatible endpoints with tool calling are expected to work but were
+not tested. If the endpoint refuses a request, FinDesk answers HTTP 502 with the provider's own reason.
 
 ### Reset and stop
 
