@@ -36,3 +36,4 @@ it. Each project page lists what it assumes.
 |---|---|
 | 2026-12-18 | Roadmap created. Modules 1 and 2 are in review. Project 01 runs in replay mode by default. |
 | 2026-12-18 | Project 01 live mode validated with one model (`claude-haiku-5-5`); measured token counts are on the project page. |
+| 2026-12-18 | Module 3 is in review. Project 02 runs in replay mode by default and was also run in live mode with one model (`claude-haiku-5-5`). |

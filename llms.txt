@@ -20,7 +20,7 @@
 ## M3 · Data Leakage Prevention in a RAG Assistant: Data Leakage Prevention in a RAG Assistant
 
 - [Lesson: Data Leakage Prevention in a RAG Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m3-p02-rag-data-leakage-prevention/lesson.md)
-- [Lab: Data Leakage Prevention in a RAG Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m3-p02-rag-data-leakage-prevention/lab.md)
+- [Stop cross-tenant retrieval in a RAG assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m3-p02-rag-data-leakage-prevention/lab.md)
 ## M4 · Agent Permissions and Action Authorization: Agent Permissions and Action Authorization
 
 - [Lesson: Agent Permissions and Action Authorization](https://schoolofdevops.github.io/322-aisec-site/docs/m4-p03-agent-permissions-and-action-authorization/lesson.md)

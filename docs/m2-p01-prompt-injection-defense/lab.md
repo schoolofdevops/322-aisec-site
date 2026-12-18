@@ -20,6 +20,8 @@ Run every command in one terminal, in the same shell. Clone the labs repository 
 git clone https://github.com/schoolofdevops/322-aisec-labs.git && cd 322-aisec-labs/labs/findesk
 ```
 
+If you already have the repository, do not clone again. Move into your copy and fetch the new files with `cd 322-aisec-labs && git pull && cd labs/findesk`.
+
 Start FinDesk. The first run builds the application image, which takes a few minutes. Later runs take seconds:
 
 ```bash
