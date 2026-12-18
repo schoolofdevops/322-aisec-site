@@ -34,4 +34,4 @@ it. Each project page lists what it assumes.
 
 | Date | Change |
 |---|---|
-| 2026-12-18 | Roadmap created. Nothing is published yet. |
+| 2026-12-18 | Roadmap created. Modules 1 and 2 are in review. Project 01 runs in replay mode; live mode is not validated yet. |

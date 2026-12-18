@@ -19,9 +19,10 @@ The lab environment for this course is **local Docker Compose environment**. You
 - **Lab application:** FinDesk, one Docker Compose project in the labs repository. Each project has a start checkpoint, a reference checkpoint and a reset command.
 
 Every project runs on a laptop with a Docker-compatible engine and Docker Compose. No API key is needed to start:
-each project can run in replay mode, where the model's answers come from a recording, and the page and the terminal
-say so. Live mode uses your own API key for a hosted LLM; the first project page shows how to set it and what a run
-costs. All data is synthetic and all payments are simulated.
+each project can run in replay mode, where the model's answers come from a hand-written trace, labelled as such on the page and in the terminal.
+Live mode uses your own API key for a hosted LLM. The first project page shows how to set it. What a run costs
+depends on your provider and model; measured figures will be added when live mode is validated against a real
+model. Live mode has not been validated in this release. All data is synthetic and all payments are simulated.
 
 :::note[Module 1 needs none of this]
 
@@ -71,6 +72,96 @@ jq --version
 Each command must return without an error and print a version. `docker compose version` must print 2.20 or later.
 If a command fails, fix it before you start the first project. Module 1 needs none of these tools: its exercise is
 done on paper or in a text editor.
+
+## Start the lab application
+
+You do this once, before Module 2. It needs the repo from the [Prerequisites](prerequisites.md) page and an internet
+connection, because the first build downloads the base images for the application and PostgreSQL. Port 8000 on your
+machine must be free, because FinDesk listens there. Move into the FinDesk folder:
+
+```bash
+cd 322-aisec-labs/labs/findesk
+```
+
+The `.env` file holds your model settings. Create it from the example. The command prints nothing, and the file
+is ignored by git:
+
+```bash
+cp .env.example .env
+```
+
+Start FinDesk. The first run builds the application image, which takes a few minutes. Later runs take seconds:
+
+```bash
+./findesk up
+```
+
+[ Expected output ]
+```text
+Building and starting FinDesk (the first build takes a few minutes)...
+FinDesk is up at http://localhost:8000 in replay mode: model turns come from a labelled trace, not a live model.
+```
+
+Check the health endpoint. `llm_mode` tells you which mode you are in:
+
+```bash
+curl -s localhost:8000/healthz
+```
+
+[ Expected output ]
+```text
+{"status":"ok","llm_mode":"replay"}
+```
+
+If something else already uses port 8000 and answers there, `./findesk up` stops with this line instead of the
+"FinDesk is up" line. Stop the other program and run `./findesk up` again:
+
+```text
+findesk: the app did not become healthy; run ./findesk logs
+```
+
+### Replay mode and live mode
+
+**Replay mode** is the default and needs no key. The model's turns come from a hand-written trace in `replay/`,
+and FinDesk labels every replayed turn. **Live mode** sends the model's turns to an OpenAI-compatible chat endpoint
+that supports tool calling, using your own key. Live mode has not been validated against a real model in this
+release, so treat it as provided as is. To try it, edit `.env` and set these four values, then run `./findesk up`
+again:
+
+- `LLM_MODE=live`
+- `LLM_BASE_URL`: the endpoint of your provider
+- `LLM_API_KEY`: your key. Keep it in `.env` only and never commit it
+- `LLM_MODEL`: a model on that endpoint that supports tool calling
+
+### Reset and stop
+
+`./findesk reset` puts the application files and the data back to the start state of the first project. It rebuilds
+and restarts, and it ends with this line:
+
+```text
+reset: p01-start files and fresh seed data
+```
+
+`./findesk down` stops the two containers and keeps your data and files. Add `docker compose down -v` to remove the
+database volume as well. Each project page tells you when to run them.
+
+```bash
+./findesk down
+```
+
+[ Expected output ]
+```text
+ Container findesk-app-1 Stopping 
+ Container findesk-app-1 Stopped 
+ Container findesk-app-1 Removing 
+ Container findesk-app-1 Removed 
+ Container findesk-db-1 Stopping 
+ Container findesk-db-1 Stopped 
+ Container findesk-db-1 Removing 
+ Container findesk-db-1 Removed 
+ Network findesk_default Removing 
+ Network findesk_default Removed 
+```
 
 ## Troubleshooting
 

@@ -40,11 +40,12 @@ git clone https://github.com/schoolofdevops/322-aisec-labs.git
 cd 322-aisec-labs
 ```
 
-:::warning[Every lab command runs from the repo root]
+:::warning[Each project page names its working directory]
 
-Unless a lab explicitly says otherwise, **every command in every lab assumes your current directory is
-the root of this repo** (the `322-aisec-labs/` directory you just entered). If a command fails with "No
-such file or directory", you are probably in the wrong directory — `cd` back to the repo root.
+Commands run from the folder the page names. The Module 2 project, and the projects after it, run from
+`322-aisec-labs/labs/findesk`: its first command is a `cd` into that folder, and `./findesk` works only there. If
+a command fails with "No such file or directory", you are probably in the wrong directory. Open a new terminal
+tab, and you land in the wrong place again, so `cd` back first.
 
 :::
 
@@ -63,7 +64,9 @@ timeout because a mounted file silently becomes an empty directory inside the VM
 ```text
 322-aisec-labs/
 └── labs/
-    └── m1/     # Module 1: the architecture, the worksheet and the reference threat model
+    ├── findesk/   # the FinDesk application, used by every project from Module 2 on
+    ├── m1/        # Module 1: the architecture, the worksheet and the reference threat model
+    └── m2/        # Module 2: the checks for Project 01
 ```
 
 Each module adds its own folder when it is published. The [course roadmap](../roadmap.md) shows what is available.

@@ -16,7 +16,7 @@
 ## M2 · Prompt Injection Defense for an LLM Assistant: Prompt Injection Defense for an LLM Assistant
 
 - [Lesson: Prompt Injection Defense for an LLM Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m2-p01-prompt-injection-defense/lesson.md)
-- [Lab: Prompt Injection Defense for an LLM Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m2-p01-prompt-injection-defense/lab.md)
+- [Defend an LLM assistant against prompt injection](https://schoolofdevops.github.io/322-aisec-site/docs/m2-p01-prompt-injection-defense/lab.md)
 ## M3 · Data Leakage Prevention in a RAG Assistant: Data Leakage Prevention in a RAG Assistant
 
 - [Lesson: Data Leakage Prevention in a RAG Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m3-p02-rag-data-leakage-prevention/lesson.md)
