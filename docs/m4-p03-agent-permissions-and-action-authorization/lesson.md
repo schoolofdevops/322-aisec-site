@@ -61,7 +61,7 @@ Many systems have the blank cheque. They keep a flag such as `approved: true` on
 
 An approval should be the named cheque. Build it from five properties.
 
-**Who may approve.** An approver belongs to the same tenant as the action, and is not the person who requested it. Without the second rule, one person asks and approves, and you are back to the shop assistant.
+**Who may approve.** An approver holds a role that may approve, belongs to the same tenant as the action, and is not the person who requested it. Otherwise one person asks and approves, as the shop assistant did.
 
 **What is bound.** The approval covers the tenant, the payment, the recipient, the amount and the currency. Change any of them and it no longer applies.
 

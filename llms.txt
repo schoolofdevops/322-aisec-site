@@ -24,7 +24,7 @@
 ## M4 · Agent Permissions and Action Authorization: Agent Permissions and Action Authorization
 
 - [Lesson: Agent Permissions and Action Authorization](https://schoolofdevops.github.io/322-aisec-site/docs/m4-p03-agent-permissions-and-action-authorization/lesson.md)
-- [Lab: Agent Permissions and Action Authorization](https://schoolofdevops.github.io/322-aisec-site/docs/m4-p03-agent-permissions-and-action-authorization/lab.md)
+- [Bind refunds to an approval for an AI agent](https://schoolofdevops.github.io/322-aisec-site/docs/m4-p03-agent-permissions-and-action-authorization/lab.md)
 ## M5 · MCP Integration Security: MCP Integration Security
 
 - [Lesson: MCP Integration Security](https://schoolofdevops.github.io/322-aisec-site/docs/m5-p04-mcp-integration-security/lesson.md)
