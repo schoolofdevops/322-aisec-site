@@ -28,35 +28,35 @@
 ## M5 · MCP Integration Security: MCP Integration Security
 
 - [Lesson: MCP Integration Security](https://schoolofdevops.github.io/322-aisec-site/docs/m5-p04-mcp-integration-security/lesson.md)
-- [Lab: MCP Integration Security](https://schoolofdevops.github.io/322-aisec-site/docs/m5-p04-mcp-integration-security/lab.md)
+- [Secure the MCP integration of an AI assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m5-p04-mcp-integration-security/lab.md)
 ## M6 · AI Coding Assistant and Repository Access Security: AI Coding Assistant and Repository Access Security
 
 - [Lesson: AI Coding Assistant and Repository Access Security](https://schoolofdevops.github.io/322-aisec-site/docs/m6-p05-ai-coding-assistant-and-repository-security/lesson.md)
-- [Lab: AI Coding Assistant and Repository Access Security](https://schoolofdevops.github.io/322-aisec-site/docs/m6-p05-ai-coding-assistant-and-repository-security/lab.md)
+- [Project 05: Scope the coding assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m6-p05-ai-coding-assistant-and-repository-security/lab.md)
 ## M7 · AI Component and Dependency Verification: AI Component and Dependency Verification
 
 - [Lesson: AI Component and Dependency Verification](https://schoolofdevops.github.io/322-aisec-site/docs/m7-p06-ai-supply-chain-verification/lesson.md)
-- [Lab: AI Component and Dependency Verification](https://schoolofdevops.github.io/322-aisec-site/docs/m7-p06-ai-supply-chain-verification/lab.md)
+- [Verify the components an AI application is built from](https://schoolofdevops.github.io/322-aisec-site/docs/m7-p06-ai-supply-chain-verification/lab.md)
 ## M8 · Financial API Hardening Against Automated Abuse: Financial API Hardening Against Automated Abuse
 
 - [Lesson: Financial API Hardening Against Automated Abuse](https://schoolofdevops.github.io/322-aisec-site/docs/m8-p07-financial-api-hardening/lesson.md)
-- [Lab: Financial API Hardening Against Automated Abuse](https://schoolofdevops.github.io/322-aisec-site/docs/m8-p07-financial-api-hardening/lab.md)
+- [Harden a refund API against automated abuse](https://schoolofdevops.github.io/322-aisec-site/docs/m8-p07-financial-api-hardening/lab.md)
 ## M9 · Repeatable AI Security Evaluations: Repeatable AI Security Evaluations
 
 - [Lesson: Repeatable AI Security Evaluations](https://schoolofdevops.github.io/322-aisec-site/docs/m9-p08-repeatable-ai-security-evaluations/lesson.md)
-- [Lab: Repeatable AI Security Evaluations](https://schoolofdevops.github.io/322-aisec-site/docs/m9-p08-repeatable-ai-security-evaluations/lab.md)
+- [Build a repeatable evaluation suite for an AI assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m9-p08-repeatable-ai-security-evaluations/lab.md)
 ## M10 · Security Alert Triage with a Constrained AI Assistant: Security Alert Triage with a Constrained AI Assistant
 
 - [Lesson: Security Alert Triage with a Constrained AI Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m10-p09-alert-triage-with-a-constrained-ai-assistant/lesson.md)
-- [Lab: Security Alert Triage with a Constrained AI Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m10-p09-alert-triage-with-a-constrained-ai-assistant/lab.md)
+- [Constrain an AI assistant that triages security alerts](https://schoolofdevops.github.io/322-aisec-site/docs/m10-p09-alert-triage-with-a-constrained-ai-assistant/lab.md)
 ## M11 · Incident Investigation and Containment: Incident Investigation and Containment
 
 - [Lesson: Incident Investigation and Containment](https://schoolofdevops.github.io/322-aisec-site/docs/m11-p10-incident-investigation-and-containment/lesson.md)
-- [Lab: Incident Investigation and Containment](https://schoolofdevops.github.io/322-aisec-site/docs/m11-p10-incident-investigation-and-containment/lab.md)
+- [Investigate and contain an incident in an AI application](https://schoolofdevops.github.io/322-aisec-site/docs/m11-p10-incident-investigation-and-containment/lab.md)
 ## M12 · AI Security Checks in CI/CD: AI Security Checks in CI/CD
 
 - [Lesson: AI Security Checks in CI/CD](https://schoolofdevops.github.io/322-aisec-site/docs/m12-p11-ai-security-checks-in-ci-cd/lesson.md)
-- [Lab: AI Security Checks in CI/CD](https://schoolofdevops.github.io/322-aisec-site/docs/m12-p11-ai-security-checks-in-ci-cd/lab.md)
+- [Project 11: Gate the release pipeline](https://schoolofdevops.github.io/322-aisec-site/docs/m12-p11-ai-security-checks-in-ci-cd/lab.md)
 ## M13 · Runtime Hardening on Docker and Kubernetes: Runtime Hardening on Docker and Kubernetes
 
 - [Lesson: Runtime Hardening on Docker and Kubernetes](https://schoolofdevops.github.io/322-aisec-site/docs/m13-p12-runtime-hardening/lesson.md)
@@ -64,7 +64,7 @@
 ## M14 · Model API Misuse Detection and Usage Limits: Model API Misuse Detection and Usage Limits
 
 - [Lesson: Model API Misuse Detection and Usage Limits](https://schoolofdevops.github.io/322-aisec-site/docs/m14-p13-model-api-misuse-detection-and-usage-limits/lesson.md)
-- [Lab: Model API Misuse Detection and Usage Limits](https://schoolofdevops.github.io/322-aisec-site/docs/m14-p13-model-api-misuse-detection-and-usage-limits/lab.md)
+- [Limit and watch the model API usage of three services](https://schoolofdevops.github.io/322-aisec-site/docs/m14-p13-model-api-misuse-detection-and-usage-limits/lab.md)
 ## M15 · Financial-Services AI Security Assessment: Financial-Services AI Security Assessment
 
 - [Lesson: Financial-Services AI Security Assessment](https://schoolofdevops.github.io/322-aisec-site/docs/m15-p14-financial-services-security-assessment/lesson.md)

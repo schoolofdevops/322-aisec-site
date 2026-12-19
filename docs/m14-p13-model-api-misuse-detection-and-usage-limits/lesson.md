@@ -73,7 +73,7 @@ used, alerted = Counter(), set()
 def gateway(service, model, tokens):
     if model not in ALLOWED.get(service, set()):
         return 403
-    if used[service] >= CEILING[service]:
+    if used[service] + tokens > CEILING[service]:
         return 429
     used[service] += tokens
     if used[service] >= 0.8 * CEILING[service]:
@@ -81,7 +81,7 @@ def gateway(service, model, tokens):
     return 200
 ```
 
-Read it line by line. `CEILING` gives each service its own daily token limit. `ALLOWED` lists the models each service may use, where `small` and `large` stand for two model names. `Counter`, from the standard `collections` module, is a dictionary that starts every count at zero. In `gateway`, an unknown service or a model outside its list gets `403`, the HTTP status for "refused, you are not allowed". A service that has already used its ceiling gets `429`, the status for "too many requests". Otherwise the tokens are added to that service's count, and the service is added to `alerted` (a set, so each service appears once) once it passes 80% of its ceiling. `200` means the call goes through.
+Read it line by line. `CEILING` gives each service its own daily token limit. `ALLOWED` lists the models each service may use, where `small` and `large` stand for two model names. `Counter`, from the standard `collections` module, is a dictionary that starts every count at zero. In `gateway`, an unknown service or a model outside its list gets `403`, the HTTP status for "refused, you are not allowed". A call that would take the service past its ceiling gets `429`, the status for "too many requests", and counts nothing. Otherwise the tokens are added to that service's count, and the service is added to `alerted` (a set, so each service appears once) once it passes 80% of its ceiling. `200` means the call goes through.
 
 A **rate limit** (requests or tokens per minute) stops bursts, which are sudden floods of calls. A **daily ceiling** (tokens or spend per day) stops slow, steady spending that never bursts. Use both.
 
@@ -128,7 +128,7 @@ Read the summary row. Nine calls passed, the three large-model attempts got `403
 - A call for a model outside the allowlist gets `403`.
 - A revoked service credential gets refused, and a new one works.
 
-The script checks the ceiling before each call, so the call that takes the total over the ceiling still runs. If one call can be very large, count an estimate of its tokens first.
+The script refuses a call before it would pass the ceiling, so the total never goes over. A real gateway also caps the size of one call and counts the usage the provider reports.
 
 Now run the same tests against the weak fixes, to prove your tests catch them. Each should fail:
 

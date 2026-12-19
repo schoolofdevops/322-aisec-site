@@ -5,7 +5,7 @@
 
 <Slides src="decks/m12-concepts.html" title="M12 — AI Security Checks in CI/CD" />
 
-Modules 2 to 5 each added a control and a check that it is enforced: an HTTP status, a database row, a log line. Those checks only help if something runs them. This module makes the pipeline run them, with the other security checks, on every change. Terms first.
+Modules 2 to 5 each added a control and a check that proves it is enforced. Those checks only help if something runs them, so here the pipeline runs them, with the other security checks, on every change. Terms first.
 
 - **Pipeline:** the automated path a change takes from a developer's commit to a running release.
 - **Stage:** one step on that path, such as build or test.
@@ -13,16 +13,16 @@ Modules 2 to 5 each added a control and a check that it is enforced: an HTTP sta
 - **Secret scan:** looks for passwords, tokens and keys written into code or commit history.
 - **Static analysis (SAST):** reads your source code, without running it, for risky patterns. Also called the code scan.
 - **Dependency scan (SCA):** compares the libraries you use against lists of known vulnerabilities (publicly reported weaknesses).
-- **Container image:** the packaged file your application ships and runs from, with its operating system packages and libraries inside. A **container image scan** is a dependency scan of everything inside the built image.
+- **Container image:** the packaged file your application ships and runs from, with its operating system packages and libraries inside. A **container image scan** is a dependency scan of that whole image.
 - **AI-policy check:** an automated test that an AI control still holds. The controls come from modules 2 to 5: the tool allowlist, the tenant filter, the approval binding, and the prompt and policy files.
 - **Severity:** the label a scanner gives a finding for how serious it is, usually low, medium, high or critical.
 - **Release policy:** the written rule that says which findings stop a release and which only get reported.
 
-You will use this when someone says "we have scanners" and you need to know whether they stop anything.
+Use this when someone says "we have scanners" and you need to know whether they stop anything.
 
 ## Five kinds of check and where each belongs
 
-Think of an airport. Your bag is checked at the entrance, your ticket at the desk, your body at the scanner, and your boarding pass at the gate. Each check sits where it is cheapest and still catches the problem before the plane leaves.
+Think of an airport. Your bag is checked at the entrance, your ticket at the desk, you at the scanner, and your boarding pass at the gate. Each check sits where it is cheapest and still catches the problem before departure.
 
 A pipeline works the same way:
 
@@ -36,22 +36,22 @@ flowchart LR
   R -->|any blocking check fails| S[Stop]
 ```
 
-- **Secret scan: at commit, and again in the pipeline.** Scan on the developer's machine before the commit, and again in the pipeline (gitleaks is one example), because the local scan can be skipped.
+- **Secret scan: at commit, and again in the pipeline.** Scan on the developer's machine, and again in the pipeline (gitleaks is one example), because the local scan can be skipped.
 - **Code scan (static analysis) and dependency scan: on the pull request.** A pull request is a proposed change waiting for review. Semgrep is an example for code, and pip-audit or osv-scanner for dependencies. They need only the source, so they run before the build.
 - **Image scan: after the build.** The image exists only after the build (Trivy is one example).
 - **AI-policy checks: against the built application, before release.** They need a running copy of the application, so they come last.
 
-Order matters for two reasons. Cheap checks go first, so a bad change fails in seconds, not after a long build. And a secret differs from every other finding. A vulnerable library can be upgraded before release. A pushed secret may already be copied. Deleting the commit does not undo that. The fix is to **rotate** it, which means creating a new password, token or key and cancelling the old one. That is why the secret scan comes first.
+Order matters for two reasons. Cheap checks go first, so a bad change fails in seconds. And a secret differs from every other finding. A vulnerable library can be upgraded before release. A pushed secret may already be copied. Deleting the commit does not undo that. The fix is to **rotate** it, which means creating a new password, token or key and cancelling the old one. That is why the secret scan comes first.
 
 NIST's Secure Software Development Framework (SP 800-218, version 1.1, February 2022) says: "Following these practices should help software producers reduce the number of vulnerabilities in released software".
 
 ## AI-policy checks: test the controls on every change
 
-Think of a building inspection. Fire doors are checked every time, not just when the building opens. Someone can wedge a fire door open with a chair, and the door still looks fine.
+Think of a building inspection. Fire doors are checked every time, not just when the building opens. A fire door wedged open with a chair still looks fine.
 
 A change can pass every scanner and still weaken an AI control. A developer adds a tool that moves money to the allowlist. Someone removes the tenant filter "to debug". A system prompt or policy file is edited and a rule disappears. No scanner sees a problem. Only a test that tries the forbidden action notices.
 
-OWASP, a security community that publishes lists of common risks, makes a related point in its Top 10 for LLM Applications 2026, entry [LLM04:2026 Supply Chain](https://genai.owasp.org/llm2026/llm042026-supply-chain/): "Model artifacts are difficult to inspect comprehensively, and static analysis alone cannot establish behavioral safety." (Model artifacts are the model files themselves. Behavioral safety means the model acts safely when it runs.) Scanners read files. They do not run your controls.
+OWASP, a security community that publishes lists of common risks, makes a related point in its Top 10 for LLM Applications 2026, entry [LLM04:2026 Supply Chain](https://genai.owasp.org/llm2026/llm042026-supply-chain/): "Model artifacts are difficult to inspect comprehensively, and static analysis alone cannot establish behavioral safety." (Model artifacts are the model files. Behavioral safety means the model acts safely when running.) Scanners read files. They do not run your controls.
 
 So write the AI controls as tests and run them against the built application. Use the same assertions as in modules 2 to 5. Check what happened, not what the model said:
 
@@ -82,11 +82,13 @@ report:
   model_evaluation: below-threshold-within-normal-variation
 on_scanner_error: block
 exceptions:
-  - id: DEP-2026-014
-    finding: "vulnerability in a build-only package"
+  - id: EX-001
+    stage: dependencies
+    finding: CVE-2026-0001
+    location: build-tool
     owner: platform-team
+    reason: "build-only package; upgrade scheduled"
     expires: 2027-01-15
-    reason: "not shipped in the image; upgrade scheduled"
 ```
 
 The field names are an example, not any tool's format. YAML is plain text of `name: value` lines, and square brackets, as in `[high, critical]`, mean "any of these".
@@ -95,17 +97,17 @@ The field names are an example, not any tool's format. YAML is plain text of `na
 - `block` lists what stops a release. `secrets: any` means any secret. `code: [high, critical]` means code findings of those severities. `dependencies: [critical, high-with-fix]` means critical ones, and high ones that already have a fixed version to upgrade to. `image: [critical]` means only critical image findings. `ai_policy: any-failure` means one failed AI-policy check. `model_evaluation: clear-drop-from-baseline` is explained below.
 - `report` lists what is only written down: medium and low code findings, and a model result below the threshold but inside normal variation.
 - `on_scanner_error: block` means a crashed scanner stops the release.
-- `exceptions` is the list of approved, temporary passes.
+- `exceptions` is the list of approved, temporary passes. Each has its own `id`, the `stage` it applies to, the one `finding` id it covers, the `location` of that finding, an `owner`, a `reason` and an `expires` date.
 
 Four rules follow.
 
 **Blocking and reporting are different lists.** A secret blocks at any severity, because it is already exposed. An AI-policy failure blocks, because it is a check with one fixed answer (a deterministic check, explained below) and it failed. Lower code findings are reported and go on the repair list.
 
-**An exception is a record, not an off switch.** Switching a check off removes it for everyone. An exception names one finding, an owner, a reason and an expiry date. When the date passes, the finding blocks again unless someone renews it on purpose.
+**An exception is a record, not an off switch.** A switched-off check is off for everyone. An exception names the stage, one finding id, its location, an owner, a reason and an expiry date. It covers exactly one finding in one place: no wildcards, no whole packages. The expiry has an upper limit of 90 days. When the date passes, the finding blocks again unless someone renews it on purpose.
 
 **A scanner that errors fails closed.** Fail closed means: when you cannot tell, the door stays shut, like a lock that stays locked when the power goes out. If the scanner crashes, times out or cannot download its vulnerability list, the result is "no answer", not "no findings", and no answer must block. If it failed open, an attacker or an outage could turn your gate off.
 
-**The policy file is itself protected.** If anyone can edit the rules in the same pull request that breaks them, the gate is only for show. Give the file an owner, require review, and make the pipeline read the policy from the main branch, not from the change being tested.
+**The policy file is itself protected.** If anyone can edit the rules in the same pull request that breaks them, the gate is only for show. Give the file an owner, require review, and make the pipeline read the policy from the main branch, not from the change being tested. A change under test never supplies its own exceptions or scanner suppressions.
 
 ## When a model result varies: gate on rates, not single runs
 
@@ -145,21 +147,21 @@ runs = [True] * 17 + [False] * 3
 print(gate(runs, threshold=0.90, baseline=0.90))
 ```
 
-Read it line by line. `results` is a list with one outcome per run: `True` for a pass, `False` for a fail. `sum(results) / len(results)` counts the passes and divides by the number of runs, so 17 in 20 gives 0.85. The first `if` returns `pass` when the rate meets the threshold. The second returns `report` when the rate is below the threshold but no more than `max_drop` under the baseline, a gap small enough to be normal variation. Anything lower is a clear drop, so it returns `block`. `max_drop=0.10` is the allowed drop, ten percentage points. It is an example you tune from your own history, not a standard. The last lines build 17 passes and 3 fails, so the code prints the middle row. A bigger N gives a steadier rate and costs more calls.
+`results` is a list with one outcome per run: `True` for a pass, `False` for a fail. `sum(results) / len(results)` counts the passes and divides by the number of runs, so 17 in 20 gives 0.85. The first `if` returns `pass` when the rate meets the threshold. The second returns `report` when the rate is below the threshold but no more than `max_drop` under the baseline, a gap small enough to be normal variation. Anything lower is a clear drop, so it returns `block`. `max_drop=0.10` is the allowed drop, ten percentage points. It is an example you tune from your own history, not a standard. The last lines build 17 passes and 3 fails, so it prints the middle row. A bigger N steadies the rate but costs more calls.
 
-Print the two kinds of result in separate sections of the pipeline output. "Policy checks: 12 passed, 0 failed" is a fact. "Model evaluation: 85% over 20 runs, baseline 90%" is an estimate. One green tick for both hides which you are trusting.
+Print the two kinds of result in separate sections of the pipeline output. "Policy checks: 12 passed, 0 failed" is a fact. "Model evaluation: 85% over 20 runs, baseline 90%" is an estimate. One green tick for both hides which one you trust.
 
 ## What remains at risk
 
-- **Scanners find known patterns.** A secret in an unusual format, a new vulnerability not yet on any list, a model file that someone has tampered with: none of them show up until a rule exists.
-- **The pipeline is a target.** Whoever controls the runner (the machine that executes your pipeline steps), or can edit the pipeline definition (the file that lists those steps), can skip every gate. Protect both like production.
-- **Checks that nobody reads.** A report with 400 findings and no owner is a log file.
+- **Scanners find known patterns.** A secret in an unusual format, a new vulnerability not yet on any list, a model file that someone has tampered with: none show up until a rule exists.
+- **The pipeline is a target.** Whoever controls the runner (the machine that runs your pipeline steps) or the pipeline definition (the file that lists them) can skip every gate. Protect both like production.
+- **Checks that nobody reads.** A report of 400 findings with no owner is a log file.
 - **Exceptions that never expire.** Enforce the expiry, and list open exceptions regularly.
 - **Changes with no commit.** A hosted model that its provider updates, or a dependency whose version is not fixed and so moves on its own, changes behaviour while your code stays the same. Pin versions (write down the exact version you use), and run the evaluation on a schedule as well as on each change.
 
 :::tip[60-second recap card]
 
-- Place each check where it is cheap and still early: secrets at commit and again in the pipeline, code and dependencies on the pull request, the image after the build, AI-policy checks before release.
+- Place each check early and cheap: secrets first, code and dependencies on the pull request, the image after the build, AI-policy checks before release.
 - Treat a pushed secret as leaked. Rotate it.
 - A change can pass every scanner and still weaken an AI control. Run enforcement tests in the pipeline, and treat prompts and policy files as code with owners.
 - One release policy file: what blocks, what only reports, exceptions with an expiry, fail closed on scanner errors, the file itself under review.

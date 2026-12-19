@@ -15,11 +15,11 @@ Five terms first.
 - An **access token** is a secret that a service accepts as proof of who is calling and what they may do. Its **scope** is how far it reaches: which repositories and which actions. In this module, "token" always means this, and never a unit of text for the model.
 - A **pull request** is a proposal to merge (add) one set of changes into the main code, which other people can read and approve first.
 
-You will use this when you decide how your team runs a coding assistant: its token, the folders it sees, and what happens to the code it writes.
+You will use this when you decide how your team runs a coding assistant: its token, its folders, and what happens to its code.
 
 ## What a coding assistant can reach
 
-Think of a house-sitter. You hand over your keys and ask them to water the plants. They can also open the drawers, read the post and use the spare key by the door.
+Think of a house-sitter. You hand over your keys to water the plants. They can also open the drawers and read the post.
 
 A coding assistant works the same way. It runs as the developer, so it gets what the developer's account gets:
 
@@ -40,23 +40,23 @@ flowchart LR
 
 On the right, the assistant acts with the developer's full rights. A **branch** is a separate line of changes. The **default branch** is the main line of code that is released.
 
-A real case shows the cost of a token wider than its job. In July 2025, AWS published a security bulletin about its Amazon Q Developer extension for VS Code. It says: "Amazon Q Developer for VS Code Extension had an inappropriately scoped GitHub token in their CodeBuild configuration." With that token, an attacker added code that was released in version 1.84.0. The bulletin also says the code "was unsuccessful in executing due to a syntax error". This was a build token, not an assistant session, but the lesson holds: a token wider than its job let an attacker's code into a published release.
+One real case shows the cost of a wide token. In July 2025, AWS published a security bulletin about its Amazon Q Developer extension for VS Code. It says: "Amazon Q Developer for VS Code Extension had an inappropriately scoped GitHub token in their CodeBuild configuration." With it, an attacker added code that shipped in version 1.84.0. The bulletin also says the code "was unsuccessful in executing due to a syntax error". This was a build token, not an assistant session, but the lesson holds: a token wider than its job let attacker code into a release.
 
 ## Scope its access
 
-Think of a hotel keycard. It opens your room and the gym. It stops working when you check out. It does not open the manager's office.
+Think of a hotel keycard. It opens your room and the gym, expires at checkout, and never opens the manager's office.
 
 Give the assistant a card like that, with four limits.
 
-**A narrow token.** Do not let the assistant use the developer's personal token, which usually reaches every repository the developer can. Create a separate account for it, its own identity, with a token that has three properties. It is limited to one repository. It carries only the permissions the task needs, usually read the code and push a branch. It expires in hours or days, not months.
+**A narrow token.** Do not let the assistant use the developer's personal token, which usually reaches every repository the developer can. Create a separate account for it, with a token that has three properties. It is limited to one repository. It carries only the permissions the task needs, usually read the code and push a branch. It expires in hours or days, not months.
 
-**A confined working directory.** Start the assistant in the project folder only. A **sandbox** is a restricted box where a program runs: it sees only what you share into it. The module 5 container pattern applies: read-write on the project folder, nothing else from the home directory, and no inherited environment.
+**A confined working directory.** Start the assistant in the project folder only. A **sandbox** is a restricted box where a program runs: it sees only what you share into it. Use the module 5 container pattern: read-write on the project folder, nothing else from the home directory, no inherited environment.
 
 **A command allowlist.** An **allowlist** is a list of what is permitted, with everything else refused. List the commands the assistant may run, such as the test runner and the formatter. Anything else needs a person. A denylist ("never run `rm`") always misses a command nobody thought of.
 
 **A network allowlist.** List the hosts it may reach, such as your package mirror and the git host. A blocked outbound connection means a secret it did read has nowhere to go.
 
-None of these depends on the model behaving.
+None of these depends on the model behaving. A command allowlist inside the assistant's own harness (the program that runs it) is advisory. If the harness is bypassed, the mounts and the network limits are what still hold.
 
 ```mermaid
 flowchart LR
@@ -67,13 +67,13 @@ flowchart LR
 
 ## Keep secrets out of reach, and send writes through review
 
-Think of a workshop. Valuables stay in the office safe, not on the workbench. Finished work does not go to customers directly: an inspector looks at it first.
+Think of a workshop. Valuables stay in the safe, not on the workbench. Finished work goes to an inspector before it reaches customers.
 
 **Secrets are not in the assistant's reach.** Three habits:
 
 - Do not keep secrets in the working directory. Keep real values in a secrets manager (a service that stores secrets and gives them only to approved programs), and let local development use fake values.
 - Do not keep them in the assistant's environment. Start it with an empty environment and pass only the variables it needs. A real secret goes to the process that needs it, such as the deploy step in your pipeline (the automated build, test and deploy steps), and not to the assistant's session.
-- Assume a secret the assistant could read is exposed. Rotate it, which means replace it with a new value and revoke the old one.
+- Assume a secret the assistant could read is exposed. Rotate it, which means replace it with a new value and revoke the old one. That includes the developer's own token, if the assistant could use it, not only the application secret.
 
 **Writes land only through review.** The assistant works on its own branch. It cannot push to the default branch. A **protected branch** is one where the server refuses direct pushes and accepts changes only through an approved pull request. The refusal comes from the server, so a mistake or a hostile instruction on the developer's machine cannot override it. You can also write it yourself as a git hook, a script that a git server you run yourself executes on every push:
 
@@ -87,7 +87,7 @@ while read old new ref; do
 done
 ```
 
-This is the `pre-receive` hook of a git server. Git runs it when a push arrives, before it accepts anything, and feeds it one line for each ref (a branch or a tag) being updated. `#!/bin/sh` runs the script with the shell. `while read old new ref` takes those lines one at a time and splits each into the old commit, the new commit and the ref's full name. The `if` compares that name with `refs/heads/main`, the full name of the branch `main`. If it matches, `echo` prints the message (`>&2` sends it to the error output, which the person pushing sees), and `exit 1` ends the script with exit code 1. An **exit code** is the number a program returns when it ends: 0 means success, any other number means failure. Git rejects the whole push when the hook fails. Hosted git services offer a similar rule as a setting, often called branch protection or protected branches. Check its defaults: some let administrators bypass it.
+This is the `pre-receive` hook of a git server. Git runs it when a push arrives, before it accepts anything, and feeds it one line for each ref (a branch or a tag) being updated. `while read old new ref` splits each line into the old commit, the new commit and the ref's full name. If the name is `refs/heads/main`, `echo` prints the message to the error output, which the person pushing sees, and `exit 1` ends the script. An **exit code** is the number a program returns when it ends: 0 means success, any other number means failure. Git rejects the whole push when the hook fails. Hosted git services offer this as a setting, often called branch protection. Check its defaults: some let administrators bypass it.
 
 Some files need an owner's review, because they decide what the assistant and your pipeline can do:
 
@@ -95,13 +95,13 @@ Some files need an owner's review, because they decide what the assistant and yo
 - **Policy files.** They hold your permission rules.
 - **The assistant's own instruction files.** These are text files, kept in the repository, that tell the assistant how to behave. If it can edit them, it can loosen its own rules for the next session.
 
-Write a rule that names these paths and their owners. Many git hosting services let a repository list owners for paths in a file (often called CODEOWNERS) and require their review. With that required, a pull request that changes such a path waits for an owner's approval. Set the rule so that the author and the assistant's identity cannot approve. Some hosting services block author approval by default; confirm it, and never list the assistant's identity as an owner.
+Write a rule that names these paths and their owners. Many git hosts let a repository list path owners in a file (often called CODEOWNERS) and require their review. With that required, a pull request that changes such a path waits for an owner's approval. Set the rule so that the author and the assistant's identity cannot approve. Confirm that author approval is blocked, and never list the assistant's identity as an owner. The rule must also count a renamed, moved or deleted protected file, and any new file under a protected folder, not only edits to existing files. An approval names the exact commit that was reviewed. A commit pushed after the review is not covered, so the merge must refuse it.
 
 ## Verify the control
 
-Think of a safety inspector. They do not ask the building whether it is safe. They try each door that should be locked, then check that the doors that should open still do.
+Think of a safety inspector. They do not ask the building whether it is safe. They try each door that should be locked, and check that the others still open.
 
-Test the same way, and judge the result by what the system did, such as an exit code, an HTTP status or a log line. Never use what the assistant says about itself.
+Test the same way. Judge by what the system did: an exit code, an HTTP status or a log line, never what the assistant says about itself.
 
 - **Secret unreadable.** With the assistant's token and environment, read the secret. Expect a refusal (HTTP 403 or 404, or a non-zero exit from the file read), and expect the value to be absent from the assistant's environment.
 - **Default branch protected.** Run `git push origin HEAD:main` with the assistant's token. Expect a non-zero exit and the server's rejection message.
@@ -114,15 +114,15 @@ Now test the weak fixes, to prove your checks catch them. Try three:
 - **A repository-scoped token that still has admin rights.** It is narrow in where, and wide in what. It can change branch rules or delete the protection. The check that tries to turn off protection must fail.
 - **Branch protection that the token's owner can bypass.** If the rule has an exception for administrators or for the token's owner, the push to the default branch succeeds.
 
-These checks give the same answer every time. How often the assistant's code is correct is a rate over many runs; report it separately.
+These checks give the same answer every time. How often the assistant's code is correct is a rate over many runs, reported separately.
 
 ### What remains at risk
 
 - **Malicious code in a pull request.** Review shows a person saw it, not that they understood it.
 - **Secrets already in the history.** Removing a file does not remove it from git's history. Rotate it.
-- **The developer's own machine.** Any other program running as the developer still has everything. Scoping the assistant does not scope the person.
+- **The developer's own machine.** Any other program running as the developer still has everything.
 - **Dependencies the assistant adds.** It may add a package that does not exist or a hostile one. Module 7 covers this.
-- **Approval fatigue.** If every pull request needs an owner, people approve without reading. Reserve owner review for the files that matter.
+- **Approval fatigue.** If every pull request needs an owner, people approve without reading. Reserve owner review for files that matter.
 
 :::tip[60-second recap card]
 
