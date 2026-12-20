@@ -60,7 +60,7 @@
 ## M13 · Runtime Hardening on Docker and Kubernetes: Runtime Hardening on Docker and Kubernetes
 
 - [Lesson: Runtime Hardening on Docker and Kubernetes](https://schoolofdevops.github.io/322-aisec-site/docs/m13-p12-runtime-hardening/lesson.md)
-- [Lab: Runtime Hardening on Docker and Kubernetes](https://schoolofdevops.github.io/322-aisec-site/docs/m13-p12-runtime-hardening/lab.md)
+- [Harden the runtime of an AI application](https://schoolofdevops.github.io/322-aisec-site/docs/m13-p12-runtime-hardening/lab.md)
 ## M14 · Model API Misuse Detection and Usage Limits: Model API Misuse Detection and Usage Limits
 
 - [Lesson: Model API Misuse Detection and Usage Limits](https://schoolofdevops.github.io/322-aisec-site/docs/m14-p13-model-api-misuse-detection-and-usage-limits/lesson.md)
@@ -68,7 +68,7 @@
 ## M15 · Financial-Services AI Security Assessment: Financial-Services AI Security Assessment
 
 - [Lesson: Financial-Services AI Security Assessment](https://schoolofdevops.github.io/322-aisec-site/docs/m15-p14-financial-services-security-assessment/lesson.md)
-- [Lab: Financial-Services AI Security Assessment](https://schoolofdevops.github.io/322-aisec-site/docs/m15-p14-financial-services-security-assessment/lab.md)
+- [Assess a whole AI application and hand over the evidence](https://schoolofdevops.github.io/322-aisec-site/docs/m15-p14-financial-services-security-assessment/lab.md)
 ## Other
 
 - [Course roadmap](https://schoolofdevops.github.io/322-aisec-site/docs/roadmap.md)

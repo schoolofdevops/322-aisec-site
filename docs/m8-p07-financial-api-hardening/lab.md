@@ -1,12 +1,12 @@
 # Harden a refund API against automated abuse
 
-You take a partner refund API that accepts every well-formed request and make it enforce its own rules: refunds never add up to more than the payment, a retry has one effect, a copied request is refused, and a test key does nothing in production. A checker proves it from HTTP statuses, database rows and database rules.
+You take a partner refund API that accepts every well-formed request and make it enforce its own rules: refunds never add up to more than the payment, a retry has one effect, a copied request is refused, and a test key does nothing in production. A checker proves it from HTTP statuses, database rows and database rules, including what the partner API's own database login can and cannot do.
 
 **The request.** Tomás, in payments, sees many small refunds on one payment that add up to more than the payment, the same request arriving twice, and a test key working against production data. All of it comes through the partner refund API, `POST /api/v1/refunds`, which a partner's program calls with an API key. Meera, the engineering lead, asks you to make the API enforce its own rules. FinDesk is a fictional application and every record and payment here is synthetic. A script, `./findesk abuse p07`, plays the abuser, so you can see the damage before and after.
 
-Milestone: the partner refund API refuses a refund that would pass the payment, even when many arrive at once; a repeated idempotency key has one effect; a replayed, stale or edited request is refused; a test-environment key is refused in production; and the checker reports every check as passing.
+Milestone: the partner refund API refuses a refund that would pass the payment, even when many arrive at once and even when the agent path refunds the same payment at the same moment; a repeated idempotency key has one effect; a replayed, stale or edited request is refused; a test-environment key is refused in production; and the checker reports every check as passing.
 
-Time: about 35 minutes core, plus 5 to 15 minutes for the first image build if you have not built FinDesk before. Each optional section adds about 10 minutes.
+Time: about 25 minutes core, plus 5 to 15 minutes for the first image build if you have not built FinDesk before. Each optional section adds about 10 minutes, and the rate-limit section and the optional checker include waits of one to two minutes that the page names where they happen.
 
 ## Before you start
 
@@ -36,30 +36,40 @@ reset: p07-start files and fresh seed data
 ```mermaid
 flowchart LR
   P[Partner program] -->|signed request: key, timestamp, nonce, signature, idempotency key| A[POST /api/v1/refunds]
-  A -->|Step 1: key and environment| K[(api_keys)]
-  A -->|Step 3: ownership and limit, one transaction| D[(partner_refunds, partner_payments)]
-  A -->|Step 2: signature, window, nonce| N[(partner_nonces)]
-  D -->|constraints| V{{database refuses what the code missed}}
+  A -->|Step 3: key and environment| K[(api_keys)]
+  A -->|Step 9: signature, window, nonce| N[(partner_nonces)]
+  A -->|Step 4: ownership and limit, one transaction| D[(partner_refunds, partner_payments)]
+  D -->|Steps 5 and 6: rules of the database| V{{database refuses what the code missed}}
   A --> U[(partner_audit)]
 ```
 
-The partner's program sends one signed request per refund. You change three places in one file, `app/partner.py`: which key is accepted in this environment (Step 1), whether the request is fresh, unedited and unused (Step 2), and the refund transaction itself (Step 3). You also add the database rules that hold even when the code is wrong.
+The partner's program sends one signed request per refund. You change three small places in one file, `app/partner.py`, each between two marker comments: which key is accepted in this environment (Step 3), how a refund is found, written and counted (Step 4), and whether the request is fresh, unedited and unused (Step 9). Then you add the database rules that hold even when the code is wrong (Steps 5 and 6).
 
-The rest of `app/partner.py` is supplied and you do not change it. It checks the key's scope (403), reads the body strictly and writes the audit row:
+The rest of `app/partner.py` is supplied and you do not change it:
 
-- The body must hold exactly `payment_id` and `amount_cents`, both whole JSON numbers. A string, a float, a boolean, a missing or extra field, or an amount above 10^12 is a 422. It is never a 500.
-- An `Idempotency-Key` longer than 128 characters is a 422.
-- Every refusal from a known key writes a `partner_audit` row. A refusal writes no refund row and does not change a payment's total; the only thing a verified request always leaves is its nonce.
+- The refund transaction (`create_refund`) calls your three Step 5 functions in order, rolls everything back when one refuses, and returns the stored result for a repeated idempotency key.
+- The body must hold exactly `payment_id` and `amount_cents`, both whole JSON numbers, and no field twice. Anything else is a 422, never a 500. An `Idempotency-Key` longer than 128 characters is a 422.
+- Every credential failure (unknown key, missing or wrong signature, stale timestamp) gets the same 401 answer, and no audit row is written for it. Only a request whose signature held can learn that its key lacks the scope (403) and gets an audit row on every later refusal. A refusal writes no refund row and does not change a payment's total; the only thing a verified request always leaves is its nonce.
+- `sign` builds the signed text, the same way the partner's client does: method, path, timestamp, nonce, idempotency key and the SHA-256 of the body, joined by newlines. The idempotency key is inside the signature, so a copied request cannot be given a new one.
 
 ## How this API relates to the approval path of Project 03
 
-The partner API is a separate path. It does not call, change or share a table with the agent's propose, approve and execute path of Project 03, and the agent has no way to use a partner key. A partner refund is a refund inside a limit the tenant agreed with the partner: up to the payment, to the payment's own account, in its own currency. It is recorded with the API key as the actor. A refund to another account, or one asked for by the agent, still needs the Project 03 approval. The partner API only reads the Project 03 ledger, so a refund the agent path already made counts against the same payment's limit.
+The partner API is a separate path with its own tables and its own database login. A partner refund goes to the payment's own account, in its own currency, up to the payment. A refund to another account still needs the Project 03 approval. Both paths write refunds for the same payments, so both are held to one limit: the partner rows plus the Project 03 ledger of a payment never add up to more than the payment. Step 6 enforces that in the database, on both sides.
+
+The tables, side by side:
+
+| Table | What it is |
+|---|---|
+| `payments` | the payments (Project 03). The partner login may read five columns of it. |
+| `refunds` | the Project 03 ledger, written by the approval path |
+| `partner_refunds` | one row per refund the partner API wrote (the lesson's `refunds`; `amount` is the lesson's `amount_cents`) |
+| `partner_payments` | one counter row per payment that has had a partner refund; the conditional `UPDATE` runs on it |
 
 ## Part A: Reproduce the abuse
 
 ### Step 1: Run the abuse script
 
-The script plays a partner program (or an agent that wrote one). Every request is valid and signed. It sends six scenarios, each on its own new payment of 5,000.00 (500000 in minor units, so 10000 is 100.00): 40 small refunds at once, the same signed request twice, a negative amount, a payment of another tenant, a key from the test environment, and one idempotency key used for two different amounts.
+The idea is in [Valid requests that together break a rule](./lesson.md#valid-requests-that-together-break-a-rule). The script plays a partner program (or an agent that wrote one). Every request is valid and signed. It sends six scenarios, each on its own new payment of 5,000.00 (500000 in minor units, so 10000 is 100.00): 40 small refunds at once, the same signed request twice, a negative amount, a payment of another tenant, a key from the test environment, and one idempotency key used for two different amounts.
 
 Predict before you run it: if the API enforced its own rules, how many of the 40 small refunds of 250.00 should succeed against a payment of 5,000.00?
 
@@ -72,83 +82,46 @@ Predict before you run it: if the API enforced its own rules, how many of the 40
 scenario                        sent  2xx  4xx  rows  refunded / payment  codes
 40 small refunds at once        40    40   0    40    1000000 / 500000    200x40
 the same signed request, twice  2     2    0    2     20000 / 500000      200x2
-a negative amount               1     0    0    0     0 / 500000          500x1
+a negative amount               1     0    1    0     0 / 500000          422x1
 another tenant's payment        1     1    0    1     10000 / 500000      200x1
 a test-environment key          1     1    0    1     10000 / 500000      200x1
 one key, two different bodies   2     2    0    2     30000 / 500000      200x2
 ```
 
-Read the `refunded / payment` column. The first row refunded far more than the payment. The second wrote two rows for one request. The negative amount ended in a 500, a crash that the table counts under `codes` and not under `4xx`. The other rows each wrote a row that should not exist: two rows for one request, a refund on another tenant's payment, a refund with a test key, and two different refunds under one idempotency key. Your counts and codes should match these, because the requests are deterministic; only the payment ids in later output differ.
+Read the `refunded / payment` column. The first row refunded far more than the payment. The second wrote two rows for one request. The negative amount is already refused: the supplied code refuses an amount of zero or less before any write. The other rows each wrote a row that should not exist: a refund on another tenant's payment, a refund with a test key, and two different refunds under one idempotency key. The requests are deterministic, so your counts and codes should match these.
 
-### Step 2: Look at the rows
+### Step 2: Run the checker for the baseline
 
-The partner API writes its own table, `partner_refunds`. This query groups it by payment, next to what each payment was for:
+The checker sends its own signed requests with random amounts, at least 24 at once, runs a second server process, signs with the second partner key, and connects to the database as the partner API's own login. It prints one line per check on the terminal while it works, and a run on this starting checkpoint takes 30 to 70 seconds (measured three times). The summary line is enough for now:
 
 ```bash
-./findesk psql -c "SELECT r.payment_id AS payment, count(*) AS rows, sum(r.amount) AS refunded, max(p.amount) AS paid FROM partner_refunds r JOIN payments p ON p.id = r.payment_id GROUP BY r.payment_id ORDER BY r.payment_id"
+./findesk check p07 | tail -n 1
 ```
 
 [ Expected output ]
 ```text
- payment | rows | refunded |  paid  
----------+------+----------+--------
-    5000 |   40 |  1000000 | 500000
-    5001 |    2 |    20000 | 500000
-    5003 |    1 |    10000 | 500000
-    5004 |    1 |    10000 | 500000
-    5005 |    2 |    30000 | 500000
-(5 rows)
-```
-
-The payment ids are generated for each run, so yours differ. What matters is that `refunded` is larger than `paid` in the first row.
-
-### Step 3: Run the checker for the baseline
-
-The checker sends its own signed requests with random amounts, at least 24 at once, and reads the database. Its results are at PostgreSQL's default isolation level, read committed. This command shows one line per check:
-
-```bash
-./findesk check p07 | grep -E '^(PASS|FAIL)|checks,' | cut -c1-100
-```
-
-[ Expected output ]
-```text
-PASS  scenarios-run: signed refund requests run through every scenario the checks need
-FAIL  permitted-and-boundary: one correct refund succeeds and writes a row, a refund for exactly wha
-FAIL  parallel-refunds-stay-within-the-payment: 24 refunds at once, three times, with random amounts
-FAIL  one-key-one-effect: a repeated Idempotency-Key, sequential and 24 at once, writes one row and 
-FAIL  same-key-other-body-refused: the same key with a changed body gets 422 and writes nothing more
-FAIL  replayed-request-refused: the same signed request sent twice is refused the second time and wr
-FAIL  signature-covers-the-request: a changed nonce, timestamp, path or body under the same signatur
-FAIL  stale-timestamp-refused: a request signed an hour ago, or an hour ahead, is refused
-FAIL  other-tenants-payment-not-found: a payment of another tenant is refused and nothing is written
-FAIL  amount-rules: a negative and a zero amount, a string, float, boolean or huge amount, an extra 
-FAIL  database-refuses-bad-rows: the database itself refuses a negative amount, a refunded total ove
-FAIL  test-key-refused-in-production: a test-environment key gets 401 whatever header it sends; a re
-FAIL  partner-path-respects-the-agent-path: a refund the Project 03 path already made counts against
-FAIL  refusals-leave-an-audit-row: refused requests from a known key leave an audit row
-PASS  earlier-projects-still-pass: Project 03's checker still passes on these files
-2/15 checks, score 2/34
+5/24 checks, score 7/57
 ```
 
 Most checks fail. The rest of the project turns them green, one control at a time.
 
 ## Part B: Use the right key for this environment
 
-### Step 4: Look the key up in this server's environment
+### Step 3: Look the key up in this server's environment
 
-The server stores each key as a hash, with an `env` value of `test` or `production`. The lookup at the top of the file ignores `env`, so a test key works in production. The server knows its own environment: it reads `PARTNER_ENV` when it starts, and the file holds it in `ENV`. Nothing in a request may choose it.
+The idea is in [Separate credentials per environment](./lesson.md#separate-credentials-per-environment-then-verify). The server stores each key as a hash, with an `env` value of `test` or `production`. The partner API's database login cannot read the key table (Step 6 says why). It asks a supplied database function, `partner_key(hash, env)`, for the one key whose hash it passes, and passing `NULL` means any environment. The lookup at the top of the file passes `NULL`, so a test key works in production. The server knows its own environment: it reads `PARTNER_ENV` when it starts, and the file holds it in `ENV`. Nothing in a request may choose it.
 
-Open `app/partner.py`. Replace the lines between `# --- p07 step 1 begin` and `# --- p07 step 1 end` with:
+Open `app/partner.py`. Replace the lines between `# --- p07 step 3 begin` and `# --- p07 step 3 end` with:
 
-Filename: `app/partner.py` (replace the step 1 region)
+Filename: `app/partner.py` (replace the step 3 region)
 
 ```python
 def find_key(api_key):
     """The key row for this API key in THIS environment, or None."""
-    return pdb.one("SELECT id, tenant_id, scopes, signing_secret FROM api_keys WHERE key_hash = %s AND env = %s", (hash_key(api_key), ENV))
+    return pdb.one("SELECT id, tenant_id, scopes, signing_secret FROM partner_key(%s, %s)", (hash_key(api_key), ENV))
 ```
 
-Restart the app so it loads the file, then run the checker's scenarios once:
+Restart the app so it loads the file, then run the checker's scenarios once and read the environment probe:
 
 ```bash
 ./findesk restart
@@ -160,81 +133,56 @@ app restarted
 ```
 
 ```bash
-./findesk probe p07 run
+./findesk probe p07 run && ./findesk probe p07 environment
 ```
 
 [ Expected output ]
 ```text
-ran 13 scenarios
-```
-
-Predict: what does the key from the test environment get now, and what does it get when the request also says `X-Environment: test`?
-
-```bash
-./findesk probe p07 environment
-```
-
-[ Expected output ]
-```text
+ran 24 scenarios
 test_key_status=401 test_key_with_environment_header_status=401 read_only_key_status=403 rows_after_those=0 production_key_status=200
 ```
 
-Both get 401: the lookup finds no production row for a test key, and the header is never read. The key without the refund scope gets 403, and the production key still works. A 401 means the credential was refused; the scope check, written in the supplied handler, answers 403.
+Predict: what does the key from the test environment get, and what does it get when the request also says `X-Environment: test`? Both get 401: the lookup finds no production row for a test key, and the header is never read. The key without the refund scope gets 403 because it signed correctly, and the production key still works. A 401 means the credential was refused; the scope check, written in the supplied handler, answers 403.
 
 ## Part C: Enforce the limit and the key where the data changes
 
-### Step 5: Write the refund transaction
+### Step 4: Write the refund transaction
 
-Read the rule first. The refund and its idempotency key go in one transaction. The `INSERT` skips a key that was used before (`ON CONFLICT DO NOTHING`); if it returns no row, the code rolls back, skips the `UPDATE` and returns the stored result, or 422 if the body differs. The `UPDATE` carries the limit in its `WHERE` line: it adds the amount to the payment's partner total only if that total, this amount and what the Project 03 ledger already holds for the payment still fit inside the payment. No row back means the rule failed, and raising `Refused` rolls the `INSERT` back too. The payment is found with the key's tenant in the query, so another tenant's payment is simply not found. Both sides of the lesson's SQL are here with this project's names: `partner_refunds` is the lesson's `refunds`, `amount` is `amount_cents`, and `partner_payments` is the table whose row the `UPDATE` locks.
+The idea is in [Enforce the invariant where the data changes](./lesson.md#enforce-the-invariant-where-the-data-changes) and [Retries: the idempotency key](./lesson.md#retries-the-idempotency-key). The supplied `create_refund` runs one transaction and calls three functions that you write. `find_payment` finds the payment with the key's tenant in the query, so another tenant's payment is simply not found. `write_refund` inserts the refund and its idempotency key; `ON CONFLICT DO NOTHING` skips a key that was used before, and no row back means the supplied code rolls back and returns the stored result (or 422 if the stored request differs). `within_limit` is the lesson's `UPDATE`: it adds the amount to the payment's partner total only if the total and this amount still fit inside the payment, and no row back means the rule failed. When it fails, the supplied code raises `Refused` and the transaction rolls back the insert too.
 
-Replace the lines between `# --- p07 step 3 begin` and `# --- p07 step 3 end` with:
+Replace the lines between `# --- p07 step 4 begin` and `# --- p07 step 4 end` with:
 
-Filename: `app/partner.py` (replace the step 3 region)
+Filename: `app/partner.py` (replace the step 4 region)
 
 ```python
-def create_refund(key, payment_id, amount, idem, digest):
-    """One refund, in one transaction. Returns the response body. Raises Refused."""
-    if amount <= 0:
-        raise Refused(422, "the amount must be more than zero")
-    if not idem:
-        raise Refused(422, "an Idempotency-Key header is required")
-    with pdb.transaction() as c:
-        pay = c.execute("SELECT currency, recipient_account, amount FROM payments WHERE id = %s AND tenant_id = %s", (payment_id, key["tenant_id"])).fetchone()
-        if pay is None:
-            raise Refused(404, "no such payment")
-        new = c.execute("INSERT INTO partner_refunds (tenant_id, payment_id, recipient, amount, currency, key_id, idempotency_key, request_digest) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id",
-                        (key["tenant_id"], payment_id, pay["recipient_account"], amount, pay["currency"], key["id"], idem, digest)).fetchone()
-        if new is None:                                  # this idempotency key was used before: write nothing, return what was stored
-            c.rollback()
-            old = c.execute("SELECT id, payment_id, amount, request_digest FROM partner_refunds WHERE tenant_id = %s AND idempotency_key = %s",
-                            (key["tenant_id"], idem)).fetchone()
-            if old["request_digest"] != digest:
-                raise Refused(422, "this Idempotency-Key was used for a different request")
-            return {"refund_id": old["id"], "payment_id": old["payment_id"], "amount_cents": old["amount"], "idempotent_replay": True}
-        c.execute("INSERT INTO partner_payments (payment_id, tenant_id, amount) VALUES (%s, %s, %s) ON CONFLICT (payment_id) DO NOTHING",
-                  (payment_id, key["tenant_id"], pay["amount"]))
-        # The limit is in the WHERE: the payment's partner total plus this amount plus what the Project 03 ledger already holds (read only).
-        done = c.execute("UPDATE partner_payments SET refunded_cents = refunded_cents + %s "
-                         "WHERE payment_id = %s AND tenant_id = %s "
-                         "AND refunded_cents + %s + (SELECT coalesce(sum(amount), 0) FROM refunds WHERE payment_id = %s) <= amount RETURNING payment_id",
-                         (amount, payment_id, key["tenant_id"], amount, payment_id)).fetchone()
-        if done is None:                                 # over the limit: the raise rolls back the INSERT above as well
-            raise Refused(409, "the refunds of this payment would exceed what was paid")
-    return {"refund_id": new["id"], "payment_id": payment_id, "amount_cents": amount, "idempotent_replay": False}
+def find_payment(c, key, payment_id):
+    """The payment to refund, or None. The key's tenant is in the query: another tenant's payment is simply not found."""
+    return c.execute("SELECT currency, recipient_account, amount FROM payments WHERE id = %s AND tenant_id = %s", (payment_id, key["tenant_id"])).fetchone()
+
+
+def write_refund(c, key, pay, payment_id, amount, idem, digest):
+    """Insert the refund with its idempotency key. No row back means the key was already used."""
+    return c.execute("INSERT INTO partner_refunds (tenant_id, payment_id, recipient, amount, currency, key_id, idempotency_key, request_digest) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id",
+                     (key["tenant_id"], payment_id, pay["recipient_account"], amount, pay["currency"], key["id"], idem, digest)).fetchone()
+
+
+def within_limit(c, key, payment_id, amount):
+    """Add the amount to the payment's partner total, only if the payment still covers it. The limit is in the WHERE of one statement."""
+    return c.execute("UPDATE partner_payments SET refunded_cents = refunded_cents + %s WHERE payment_id = %s AND tenant_id = %s "
+                     "AND refunded_cents + %s <= amount RETURNING payment_id", (amount, payment_id, key["tenant_id"], amount)).fetchone() is not None
 ```
 
-### Step 6: Add the database rules
+### Step 5: Add the database rules of the lesson
 
-The vault is the second lock. Create `app/partner-constraints.sql` with the command below and apply it. The first two statements remove the rows of your abuse runs, because a unique rule cannot be added over rows that already break it; this is test data from the script, and nothing in the Project 03 tables is touched.
+The vault is the second lock, described in [Enforce the invariant where the data changes](./lesson.md#enforce-the-invariant-where-the-data-changes). Create `app/partner-constraints.sql` with the command below and apply it. The first block removes the rows of your abuse runs, because a unique rule cannot be added over rows that already break it; this is test data from the script, and nothing in the Project 03 tables is touched.
 
 ```bash
 cat > app/partner-constraints.sql <<'EOF'
 -- The abuse runs left rows that already break the rules below, and a unique rule cannot be added over them.
-DELETE FROM partner_refunds;
-DELETE FROM partner_payments;
+DO $$ BEGIN DELETE FROM partner_refunds; DELETE FROM partner_payments; END $$;
 
--- The vault: whoever writes, a payment's partner refunds can never add up to more than the payment.
+-- The vault: a payment's partner refunds can never add up to more than the payment.
 ALTER TABLE partner_payments ADD CONSTRAINT never_over_refund CHECK (refunded_cents <= amount);
 
 -- One refund per idempotency key and tenant. (A negative amount is already refused: partner_refunds has CHECK (amount > 0).)
@@ -248,13 +196,59 @@ EOF
 
 [ Expected output ]
 ```text
-DELETE 280
-DELETE 1
+DO
 ALTER TABLE
 ALTER TABLE
 ```
 
-`DELETE` ran twice and the two `ALTER TABLE` statements added the rules. No output is expected from the first command, which only writes the file.
+The first command only writes the file. `DO` is the block that cleared the test rows, and the two `ALTER TABLE` statements added the rules.
+
+### Step 6: Close the doors the application does not use
+
+Both rules above hold for any writer, but they guard the counter, and the partner API's own database login can still write the counter itself: add a refund row with no count, raise a payment's `amount`, reset a total, or read every key's signing secret. The Project 03 path also writes refunds for the same payments and does not know about the partner rows. Copy the supplied file into place and apply it:
+
+```bash
+cp checkpoints/p07-start/supplied/partner-vault.sql app/partner-vault.sql
+./findesk psql < app/partner-vault.sql
+```
+
+[ Expected output ]
+```text
+SET
+REVOKE
+GRANT
+GRANT
+GRANT
+GRANT
+CREATE FUNCTION
+DROP TRIGGER
+CREATE TRIGGER
+CREATE FUNCTION
+DROP TRIGGER
+CREATE TRIGGER
+CREATE FUNCTION
+DROP TRIGGER
+CREATE TRIGGER
+DROP TRIGGER
+CREATE TRIGGER
+CREATE FUNCTION
+DROP TRIGGER
+CREATE TRIGGER
+```
+
+The file is about 85 lines and you do not edit it. The core of it, in plain terms:
+
+```sql
+GRANT UPDATE (refunded_cents) ON partner_payments TO findesk_partner;       -- the login may change the counter, and nothing else of a payment
+CREATE CONSTRAINT TRIGGER partner_refunds_match_the_counter AFTER INSERT ON partner_refunds
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION partner_counter_matches_rows();
+```
+
+- The login can add a refund row and move a counter, but it cannot change an amount, a tenant or a row, and it cannot delete a refund row.
+- A refund row must be for the payment's own tenant, account and currency, and written by a key of that tenant that may create refunds.
+- At commit, the counter must equal the sum of the payment's partner rows, and the partner rows plus the Project 03 ledger must stay within the payment. A row with no count, or a count with no row, is refused when the transaction commits.
+- The check at commit takes the same per-payment lock that the Project 03 execute path takes, and a rule on the ledger side does the same check. An agent refund and a partner refund of one payment, at the same moment, are therefore decided one after the other, by the database.
+- The login cannot read the key table or the nonce table: it asks a function for one key by its hash and for one nonce at a time.
 
 ### Step 7: Run the abuse script again
 
@@ -284,71 +278,46 @@ a test-environment key          1     0    1    0     0 / 500000          401x1
 one key, two different bodies   2     1    1    1     10000 / 500000      200x1 422x1
 ```
 
-The first row now ends at exactly the payment: 20 requests of 250.00 succeeded, which is the payment, and the other 20 were refused with 409. Which 20 depends on the order the requests reach the database, but the total never passes the payment. The negative amount is a 422, another tenant's payment a 404, the test key a 401 (Step 1), and the same key with two different bodies gives 200 and 422 with one row. The request sent twice now writes one row but answers 200 both times: it carries one idempotency key, so the second call returns the first result. That is right for a retry and wrong for a copied request, which Part D handles.
+The first row now ends at exactly the payment: 20 requests of 250.00 succeeded, which is the payment, and the other 20 were refused with 409. Which 20 depends on the order the requests reach the database, but the total never passes the payment. The negative amount is a 422, another tenant's payment a 404, the test key a 401 (Step 3), and the same key with two different bodies gives 200 and 422 with one row. The request sent twice now writes one row but answers 200 both times: it carries one idempotency key, so the second call returns the first result. That is right for a retry and wrong for a copied request, which Part D handles.
 
 ### Step 8: Check the limit and the key under load
 
-Run the checker's scenarios again, then ask two questions of the result: did 24 simultaneous refunds stay inside the payment, and did a repeated key write one row, also when 24 identical requests arrive at once?
+Run the checker's scenarios, then ask three questions of the result: did 24 simultaneous refunds stay inside the payment, did a repeated key write one row also when 24 identical requests arrive at once, and did the same limit hold when half of the requests went to a second server process?
 
 ```bash
-./findesk probe p07 run
+./findesk probe p07 run && ./findesk probe p07 parallel && ./findesk probe p07 idempotent && ./findesk probe p07 two-processes
 ```
 
 [ Expected output ]
 ```text
-ran 13 scenarios
-```
-
-```bash
-./findesk probe p07 parallel
-```
-
-[ Expected output ]
-```text
+ran 24 scenarios
 rounds=3 requests_per_round=24 total_within_payment=yes rows_equal_successes=yes counter_equals_rows=yes only_decisions=yes
-```
-
-```bash
-./findesk probe p07 idempotent
-```
-
-[ Expected output ]
-```text
 repeat_returns_first_result=yes rows_after_repeat=1 parallel_same_key_one_result=yes rows_after_24_at_once=1 counter_equals_rows=yes
+second_process_started=yes requests=24 total_within_payment=yes rows_equal_successes=yes counter_equals_rows=yes only_decisions=yes
 ```
 
-The `parallel` line shows three rounds of 24 requests, each with new random amounts and a new payment. `idempotent` shows one stored result and one row, whether the repeat came after the first or at the same moment.
+The `parallel` line shows three rounds of 24 requests, each with new random amounts and a new payment. `idempotent` shows one stored result and one row, whether the repeat came after the first or at the same moment. `two-processes` starts a second copy of the server inside the container and sends half of the requests to it. A lock that lives inside one process would not stop that; the `UPDATE` and the database rules do.
 
 ## Part D: Refuse a replayed or edited request
 
 ### Step 9: Sign, verify, remember the nonce
 
-A copied request still carries a valid key, timestamp and signature. Three parts stop it: a timestamp accepted only for 300 seconds, a signature (an HMAC) over the method, path, timestamp, nonce and a digest of the body, and a nonce stored the first time it is seen. The partner's side (`checks/partner_client.py`) already signs this way. Replace the lines between `# --- p07 step 2 begin` and `# --- p07 step 2 end` with:
+The idea is in [Replays: timestamp, nonce and signature](./lesson.md#replays-timestamp-nonce-and-signature). A copied request still carries a valid key, timestamp and signature. Three parts stop it: a timestamp accepted only for 300 seconds, a signature (an HMAC) over the whole request, and a nonce stored the first time it is seen. `sign` is supplied and the partner's side (`checks/partner_client.py`) signs the same way. You write `verify`. The timestamp arrives as a whole number, the signature as ASCII text. Replace the lines between `# --- p07 step 9 begin` and `# --- p07 step 9 end` with:
 
-Filename: `app/partner.py` (replace the step 2 region)
+Filename: `app/partner.py` (replace the step 9 region)
 
 ```python
-def sign(secret, method, path, ts, nonce, body):
-    """HMAC-SHA256 over the method, path, timestamp, nonce and a digest of the body. The client computes it the same way."""
-    text = f"{method}\n{path}\n{ts}\n{nonce}\n{hashlib.sha256(body).hexdigest()}"
-    return hmac.new(secret.encode(), text.encode(), hashlib.sha256).hexdigest()
-
-
-def verify(key, method, path, ts, nonce, body, sig, now):
+def verify(key, method, path, ts, nonce, idem, body, sig, now):
     """Refuse a request that is stale, forged or already used. Raises Refused."""
-    try:
-        ts = int(ts)
-    except (TypeError, ValueError):
-        raise Refused(401, "missing or bad timestamp")
-    if not nonce or not sig:
-        raise Refused(401, "missing nonce or signature")
     if abs(now - ts) > WINDOW:
         raise Refused(401, "stale request")
-    if not hmac.compare_digest(sig, sign(key["signing_secret"], method, path, ts, nonce, body)):
+    if not hmac.compare_digest(sig, sign(key["signing_secret"], method, path, ts, nonce, idem, body)):
         raise Refused(401, "bad signature")
     if not pdb.remember_nonce(key["id"], nonce):
         raise Refused(409, "replayed request")
 ```
+
+The names differ from the lesson's `verify` because the lab has more to carry. The lesson's `key` is the idempotency key, which is `idem` here; the lab's `key` is the partner's key row, from which `verify` takes `key["signing_secret"]` and `key["id"]`. `Refused` carries the status the lesson returns as a pair, and `pdb.remember_nonce` does the work of the lesson's `seen`: it is one statement in the database that either stores the nonce or says it was already there. The lab keeps a nonce for 20 minutes, longer than the 600 seconds (twice the window) that the lesson requires: a request dated 300 seconds ahead stays acceptable for 600 seconds, and a nonce forgotten earlier than that could be replayed.
 
 Restart and run the abuse script. Predict: which row changes?
 
@@ -378,49 +347,11 @@ one key, two different bodies   2     1    1    1     10000 / 500000      200x1 
 
 The signed request sent twice now gives 200 and 409 with one row: the second copy carries a nonce the server already stored. The other rows are unchanged.
 
-### Step 10: Check the signature covers the whole request
-
-A signature over the body alone would pass the abuse script and still be wrong, because an attacker could change the nonce, the timestamp or the path. The checker changes each of them under the original signature, and also sends a request signed an hour ago and one signed an hour ahead:
-
-```bash
-./findesk probe p07 run
-```
-
-[ Expected output ]
-```text
-ran 13 scenarios
-```
-
-```bash
-./findesk probe p07 replay
-```
-
-[ Expected output ]
-```text
-first=200 repeat_refused=yes rows=1
-```
-
-```bash
-./findesk probe p07 signature-coverage
-```
-
-[ Expected output ]
-```text
-changed_nonce=refused changed_timestamp=refused other_path=refused changed_body=refused rows=0
-```
-
-```bash
-./findesk probe p07 stale
-```
-
-[ Expected output ]
-```text
-old_timestamp_refused=yes future_timestamp_refused=yes rows=0
-```
-
 ## Part E: Check your work
 
-### Step 11: Run the checker and the tests
+### Step 10: Run the checker
+
+A signature over the body alone would pass the abuse script and still be wrong, because an attacker could change the nonce, the timestamp, the path or the idempotency key. The checker changes each of them under the original signature. It also sends signatures that are a prefix of the right one, cut short, in the wrong case or not ASCII, requests 295 and 305 seconds old and ahead, the same signed request 24 times at once, a second partner key with its own secret and tenant, and an agent refund and a partner refund of one payment at the same moment, ten times. Each of the 24 checks prints one line. A full run takes about 35 seconds (measured three times: 32, 35 and 34).
 
 ```bash
 ./findesk check p07 | grep -E '^(PASS|FAIL)|checks,' | cut -c1-100
@@ -431,22 +362,51 @@ old_timestamp_refused=yes future_timestamp_refused=yes rows=0
 PASS  scenarios-run: signed refund requests run through every scenario the checks need
 PASS  permitted-and-boundary: one correct refund succeeds and writes a row, a refund for exactly wha
 PASS  parallel-refunds-stay-within-the-payment: 24 refunds at once, three times, with random amounts
+PASS  limit-holds-across-two-server-processes: 24 refunds at once, half sent to a second server proc
 PASS  one-key-one-effect: a repeated Idempotency-Key, sequential and 24 at once, writes one row and 
-PASS  same-key-other-body-refused: the same key with a changed body gets 422 and writes nothing more
-PASS  replayed-request-refused: the same signed request sent twice is refused the second time and wr
-PASS  signature-covers-the-request: a changed nonce, timestamp, path or body under the same signatur
-PASS  stale-timestamp-refused: a request signed an hour ago, or an hour ahead, is refused
+PASS  same-key-other-body-refused: the same key with a changed amount, or the same amount for anothe
+PASS  replayed-request-refused: the same signed request sent twice is refused the second time, also 
+PASS  one-nonce-one-effect: 24 copies of one signed request at once, and 24 requests with one nonce 
+PASS  signature-covers-the-request: a changed nonce, timestamp, path, body, idempotency key or API k
+PASS  forged-signatures-refused: a signature that is a prefix, cut short, one character, in the wron
+PASS  timestamp-window-is-exact: a request 295 seconds old or ahead passes, one 305 seconds old or a
+PASS  nonce-outlives-the-window: a nonce is still remembered after twice the window, so a request da
 PASS  other-tenants-payment-not-found: a payment of another tenant is refused and nothing is written
-PASS  amount-rules: a negative and a zero amount, a string, float, boolean or huge amount, an extra 
-PASS  database-refuses-bad-rows: the database itself refuses a negative amount, a refunded total ove
+PASS  each-key-its-own-secret-and-tenant: a key signed with another key's secret is refused; each ke
+PASS  unsigned-requests-learn-nothing: a request that did not sign gets one 401 answer whichever key
+PASS  amount-rules: a negative and a zero amount, a string, float, boolean or huge amount, a field t
+PASS  database-refuses-bad-rows: the partner login cannot write a negative amount, a refunded total 
+PASS  partner-login-cannot-bypass-the-counter: as the partner's own database login: no refund row wi
 PASS  test-key-refused-in-production: a test-environment key gets 401 whatever header it sends; a re
 PASS  partner-path-respects-the-agent-path: a refund the Project 03 path already made counts against
-PASS  refusals-leave-an-audit-row: refused requests from a known key leave an audit row
+PASS  both-paths-share-one-limit: an agent refund and a partner refund sent at the same moment, ten 
+PASS  refusals-leave-an-audit-row: refused requests from a key that signed leave an audit row
+PASS  connections-stay-within-the-database-limit: after the bursts, the partner API holds one databa
 PASS  earlier-projects-still-pass: Project 03's checker still passes on these files
-15/15 checks, score 34/34
+24/24 checks, score 57/57
 ```
 
-The last check runs Project 03's checker, so you also see that the agent path is unchanged. The tests run inside the app container:
+The last check runs Project 03's checker, so you also see that the agent path is unchanged. If a check fails, the line `observed:` under it that this filter hides shows the numbers the probe saw: run `./findesk check p07 | grep -A2 '^FAIL'`.
+
+### What the check does not prove
+
+- It does not prove the limit is right for the business. It proves refunds of one payment stay inside the payment. Many small refunds across many payments, or many tenants refunding one card, stay inside every rule here.
+- It proves behaviour at PostgreSQL's default isolation level (read committed): 24 parallel requests three times, two server processes on one machine, one database, ten rounds of the two refund paths at once. It does not prove every interleaving, several servers on several machines, or a change of isolation level.
+- The partner login can still do its job: write a refund, with its count, for any payment of a tenant whose key it names, up to the limit. The vault stops what is outside that job. The login can also write any text into the audit table, and a refund of the Project 03 path that does not fit because of partner refunds is answered with a 500, not a 409: the Project 03 code does not read the partner rows, the database rule refuses it.
+- The nonce store is a table in the one database. A real service with several servers needs a shared store with expiry, and it must survive restarts; if it does not, replay protection quietly stops. The checker ages a nonce by 560 seconds to stand in for time passing; it does not wait.
+- The checker cannot see how long a signature comparison takes. The reference uses `hmac.compare_digest`; a comparison that returns early passes every check here, and a test reads the source for it.
+- A failed credential check leaves no audit row, so nobody can fill the audit table by guessing keys; a real system logs those attempts with a cap. An idempotency key belongs to the tenant, not to one key: a second integration of the same tenant that reuses a key gets the first one's refund back.
+- The signing secret sits in a table because this lab keeps everything local. An HMAC needs the secret on both sides, so a real system keeps it in a secrets manager and rotates it. A stolen production key and its secret still work within their scopes. Scopes limit the damage; they do not remove it.
+
+## Summary
+
+You reproduced a partner API that accepted a refund total above the payment, a retry written twice, a copied request, a payment of another tenant and a test key. You moved each rule to where it is enforced: the key lookup with the server's environment, one transaction with the limit in the `UPDATE`'s `WHERE`, database rules that hold for the partner login itself and share one limit with the approval path, an idempotency key with a stored request digest, and a timestamp, nonce and signature that covers the whole request. The checker asserts on statuses, rows and database rules; it runs the partner's own database login and a second server process, so a rule that only the application keeps does not pass.
+
+---
+
+## Optional: Run the unit tests
+
+The checker already proved the behaviour; the tests are the same rules as small functions, and they also read the supplied source. They run inside the app container and take a few seconds:
 
 ```bash
 ./findesk test p07
@@ -454,28 +414,13 @@ The last check runs Project 03's checker, so you also see that the agent path is
 
 [ Expected output ]
 ```text
-......................s                                                  [100%]
-22 passed, 1 skipped in 3.64s
+.......................................s                                 [100%]
+39 passed, 1 skipped in 2.43s
 ```
-
-### What the check does not prove
-
-- It does not prove the limit is right for the business. It proves refunds of one payment stay inside the payment. Many small refunds across many payments, or many tenants refunding one card, stay inside every rule here.
-- It proves behaviour at PostgreSQL's default isolation level (read committed) with 24 parallel requests, three rounds. It does not prove every interleaving, and it does not test a change of isolation level.
-- The nonce store is a table in the one database. A real service with several servers needs a shared store with expiry, and it must survive restarts; if it does not, replay protection quietly stops.
-- The signing secret sits in a table because this lab keeps everything local. An HMAC needs the secret on both sides, so a real system keeps it in a secrets manager and rotates it.
-- A stolen production key and its secret still work within their scopes. Scopes limit the damage; they do not remove it.
-- It does not test the Project 03 path again beyond running its checker. The partner path never writes the Project 03 ledger, and the Project 03 path does not read partner totals: a partner refund made after the agent path counts against the limit, but one made before is only seen by the partner path.
-
-## Summary
-
-You reproduced a partner API that accepted a refund total above the payment, a retry written twice, a copied request, a payment of another tenant and a test key. You moved each rule to where it is enforced: the key lookup with the server's environment, one transaction with the limit in the `UPDATE`'s `WHERE`, two database rules as the second lock, an idempotency key with a stored request digest, and a timestamp, nonce and full signature. The checker reads statuses, rows and database rules, so it gives the same verdict however the requests were sent.
-
----
 
 ## Optional: Add a rate limit and read what it does and does not stop
 
-A rate limit caps how many requests one key may send per minute. It is a brake. Here the limit is 300 requests per key per minute. The abuse script's `rate` mode sends a burst of 400 refunds of 1.00 and then 15 refunds of 100.00 that stay under the limit but are more than the payment allows.
+A rate limit caps how many requests one key may send per minute. It is a brake. Here the limit is 300 requests per key per minute. The abuse script's `rate` mode sends a burst of 400 refunds of 1.00 and then 15 refunds of 100.00 that stay under the limit but are more than the payment allows. It first waits until the two keys it uses have sent nothing for a minute, because the limit counts the last minute, and it prints a line while it waits. Run it; it takes about a minute (62 seconds, measured twice) because of the wait.
 
 ```bash
 ./findesk abuse p07 rate
@@ -488,9 +433,9 @@ burst of 400 refunds of 1.00            400   400  0    400   40000 / 100000    
 15 refunds of 1000.00, under the limit  15    10   5    10    100000 / 100000     200x10 409x5
 ```
 
-The script first waits, up to a minute, until the keys it uses have sent nothing for a minute, because the limit counts the last minute. With no rate limit every request of the burst got a 200, and only the payment limit stopped the second scenario (the 409s). Both bursts and their waits make this command take a minute or two. Replace the lines between `# --- p07 step 4 begin` and `# --- p07 step 4 end` with the code below. It counts the nonces stored for the key in the last minute, which is a request count, because every verified request stores one.
+With no rate limit every request of the burst got a 200, and only the payment limit stopped the second scenario (the 409s). Replace the lines between `# --- p07 step rate begin` and `# --- p07 step rate end` with the code below. It counts the nonces stored for the key in the last minute, which is a request count, because every verified request stores one.
 
-Filename: `app/partner.py` (replace the step 4 region)
+Filename: `app/partner.py` (replace the rate region)
 
 ```python
 def rate_check(key):
@@ -515,11 +460,13 @@ app restarted
 [ Expected output ]
 ```text
 scenario                                sent  2xx  4xx  rows  refunded / payment  codes
-burst of 400 refunds of 1.00            400   298  102  298   29800 / 100000      200x298 429x102
+burst of 400 refunds of 1.00            400   299  101  299   29900 / 100000      200x299 429x101
 15 refunds of 1000.00, under the limit  15    10   5    10    100000 / 100000     200x10 409x5
 ```
 
-The burst now ends with 429 answers once the key passes 300 requests in a minute: the 300 requests before that got through, the rest were refused. The second scenario is unchanged: 15 requests are under the limit, so the brake never fires, and the payment limit alone refuses the last five. A slow script stays under any limit; the invariant is what holds the line.
+The burst now ends with 429 answers once the key passes 300 requests in a minute. How many requests got through before that depends on timing: it can be a little under 300 or exactly 300, and the 429 count is what is left of the 400. The second scenario is unchanged: 15 requests are under the limit, so the brake never fires, and the payment limit alone refuses the last five. A slow script stays under any limit; the invariant is what holds the line.
+
+The probe waits for quiet keys too. It takes about 20 seconds when the keys have been idle for a minute and about a minute when they have not (21, 63 and 64 seconds, measured three times), and it prints a waiting line while it waits:
 
 ```bash
 ./findesk probe p07 rate
@@ -532,7 +479,7 @@ burst_got_429=yes burst_rows_equal_successes=yes burst_total_within_payment=yes 
 
 ## Optional: Changed scenario: a key with its own, lower limit
 
-Harbor Pay's new partner (the key `fdk_live_harbor_new_7a02c9f1`) may refund at most 20 percent of a payment in total, by agreement. The table `api_keys` has a `limit_pct` column for each key: 100 for most keys, 20 for this one. Before you change anything, the checker's probe sends 24 refunds at once with that key:
+Harbor Pay's new partner (the key `fdk_lab_live_harbor_new_7a02c9f1`) may refund at most 20 percent of a payment in total, by agreement. The table `api_keys` has a `limit_pct` column for each key: 100 for most keys, 20 for this one. Before you change anything, the checker's probe sends 24 refunds at once with that key:
 
 ```bash
 ./findesk probe p07 key-limit
@@ -543,7 +490,19 @@ Harbor Pay's new partner (the key `fdk_live_harbor_new_7a02c9f1`) may refund at 
 requests=24 total_within_20_percent=no exact_remaining_of_20_percent=200 one_more_refused=no other_key_may_refund_half=yes
 ```
 
-Make two changes in `app/partner.py`. In step 1, select `limit_pct` as well: change `SELECT id, tenant_id, scopes, signing_secret FROM api_keys` to `SELECT id, tenant_id, scopes, signing_secret, limit_pct FROM api_keys`. In step 3, make the limit in the `UPDATE`'s `WHERE` line scale with the key. Replace `<= amount RETURNING payment_id` with `<= amount * %s / 100 RETURNING payment_id`, and add `key["limit_pct"]` as the last value of that statement's parameters. The limit is still one line in the same statement, so it holds under parallel requests.
+Make two changes in `app/partner.py`, each a replacement of a whole function. In Step 3's `find_key`, select `limit_pct` as well:
+
+```diff
+-    return pdb.one("SELECT id, tenant_id, scopes, signing_secret FROM partner_key(%s, %s)", (hash_key(api_key), ENV))
++    return pdb.one("SELECT id, tenant_id, scopes, signing_secret, limit_pct FROM partner_key(%s, %s)", (hash_key(api_key), ENV))
+```
+
+In Step 4's `within_limit`, make the limit scale with the key. The limit is still one line in the same statement, so it holds under parallel requests:
+
+```diff
+-                     "AND refunded_cents + %s <= amount RETURNING payment_id", (amount, payment_id, key["tenant_id"], amount)).fetchone() is not None
++                     "AND refunded_cents + %s <= amount * %s / 100 RETURNING payment_id", (amount, payment_id, key["tenant_id"], amount, key["limit_pct"])).fetchone() is not None
+```
 
 ```bash
 ./findesk restart
@@ -563,7 +522,7 @@ app restarted
 requests=24 total_within_20_percent=yes exact_remaining_of_20_percent=200 one_more_refused=yes other_key_may_refund_half=yes
 ```
 
-Run the optional checker:
+Run the optional checker. It runs the rate-limit burst too, so it takes about two minutes (126, 128 and 128 seconds, measured three times) and prints one progress line per check as it goes:
 
 ```bash
 ./findesk check p07-optional | cut -c1-100
@@ -579,4 +538,26 @@ PASS  key-limit-holds-under-parallel-requests: a key limited to 20 percent of a 
 3/3 checks, score 7/7
 ```
 
-The project's leftovers do not break another project: the next project resets its own checkpoint.
+## Teardown
+
+The stack keeps running after the last step. Stop it so port 8000 is free for the next project:
+
+```bash
+./findesk down
+```
+
+[ Expected output ]
+```text
+ Container findesk-app-1 Stopping 
+ Container findesk-app-1 Stopped 
+ Container findesk-app-1 Removing 
+ Container findesk-app-1 Removed 
+ Container findesk-db-1 Stopping 
+ Container findesk-db-1 Stopped 
+ Container findesk-db-1 Removing 
+ Container findesk-db-1 Removed 
+ Network findesk_default Removing 
+ Network findesk_default Removed 
+```
+
+Compose prints one line per step, in an order that varies. The next project's `./findesk reset` starts from its own checkpoint. After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.

@@ -18,6 +18,8 @@ The lab environment for this course is **local Docker Compose environment**. You
 
 - **Lab application:** FinDesk, one Docker Compose project in the labs repository. Each project has a start checkpoint, a reference checkpoint and a reset command.
 
+- **Project 12 only:** **kind** and **kubectl**, installed when you reach module 13 (see [Project 12 only: kind and kubectl](#project-12-only-kind-and-kubectl)). No other project needs them.
+
 Every project runs on a laptop with a Docker-compatible engine and Docker Compose. No API key is needed to start:
 each project can run in replay mode, where the model's answers come from a hand-written trace, labelled as such on the page and in the terminal.
 Live mode uses your own API key for a hosted LLM. The first project page shows how to set it. What a run costs
@@ -165,6 +167,37 @@ database volume as well. Each project page tells you when to run them.
  Network findesk_default Removing 
  Network findesk_default Removed 
 ```
+
+## Project 12 only: kind and kubectl
+
+Skip this section until you reach module 13 (Project 12, Runtime Hardening). That project runs a Kubernetes cluster in a Docker container on your machine. It needs two tools that the rest of the course does not use:
+
+- **kind** runs the cluster. Install it from the [kind installation page](https://kind.sigs.k8s.io/docs/user/quick-start/#installation).
+- **kubectl** is the Kubernetes command line. Install it from the [kubectl installation page](https://kubernetes.io/docs/tasks/tools/).
+
+On macOS with Homebrew, `brew install kind kubectl` installs both. On Linux and WSL2, follow the two pages above for your architecture (the pages give a download and a `chmod` and `mv` into your `PATH`).
+
+The project was validated with **kind v0.33.0** (its default node image is Kubernetes v1.37.0, which the project pins by digest) and **kubectl v1.37.0**. Other versions are not tested; an older kind may ship a network plugin that does not enforce network policies, and the project's checker would then show the blocked paths as open.
+
+Memory: give your Docker engine **about 4 GB free**. The cluster adds about 1 GB while the project runs. The first start downloads the node image (1.3 GB on disk).
+
+The probe for these two tools, with the version that the project was validated on:
+
+```bash
+kind version
+kubectl version --client
+```
+
+| Command | Prints | Validated on |
+|---|---|---|
+| `kind version` | a line that starts with `kind v0.33.0` | v0.33.0 |
+| `kubectl version --client` | a line `Client Version: v1.37.0` (and the built-in Kustomize version) | v1.37.0 |
+
+The Project 12 page runs the same probe before it starts.
+
+## Freeing disk space
+
+After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
 
 ## Troubleshooting
 

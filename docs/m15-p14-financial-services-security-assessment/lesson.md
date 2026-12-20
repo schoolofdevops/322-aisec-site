@@ -41,26 +41,21 @@ At every boundary, ask the same three questions:
 - **Where is it enforced?** Enforced means the system itself blocks the action, so nobody can skip it. That happens in code, in the database or on the platform. Never in the prompt. A prompt is a request to the model, and the model may not follow it.
 - **What is the evidence?** A result you can produce again, not a statement from the team that built it.
 
+The quickest way to answer the third question is to try the forbidden action. Send the request that should be refused, such as asking for another customer's record, and record what came back. A refusal that leaves an HTTP status, a database row or a log line is evidence. "The agent would refuse" is a claim.
+
 A boundary with no control is a **finding**, a problem you report. A control enforced only in the prompt is also a finding.
 
 ## The control-to-evidence map
 
 Think of the tag on a fire extinguisher. It does not say "this is good". It says who checked it, on what date, and what the gauge read. A tag with no date is only for show.
 
-A **control-to-evidence map** is that tag for every control in the application: one table, one row per control. Each row has six columns.
+A **control-to-evidence map** is that tag for every control: one table, one row per control. A row names the control, the boundary it guards, where it is enforced and the check that proves it. It then gives the dated evidence, the **weak fix the check must catch** (a shortcut that looks like a control, such as a prompt instruction or an alert with no block), the remaining risk with its owner, and a status of `enforced` or `not tested`.
 
-- **Control:** what it stops.
-- **Where enforced:** code, database or platform.
-- **Check:** the command or test that proves it, run again by anyone.
-- **Evidence:** what the check produced, with the date.
-- **Weak fix the check must catch:** a shortcut that looks like a control but is not one, such as a prompt instruction or an alert with no block.
-- **Remaining risk and owner:** what is still possible, and the person who accepted it.
-
-| Control | Where enforced | Check | Evidence | Weak fix the check must catch | Remaining risk (owner) |
-| --- | --- | --- | --- | --- | --- |
-| A refund runs only as the exact action a person approved | Server code and database | Replay the approval with a changed amount | HTTP 409, no new payment row, 2026-12-17 | An `approved` flag the model can set | An approval stays valid for fifteen minutes (payments lead) |
-| One customer cannot read another customer's records | Database access rule per customer | Query as customer A for a customer B record | 0 rows returned, 2026-12-17 | A prompt that says "never show other customers" | Search cache not tested (search team) |
-| A leaked model key cannot create a large bill | Provider spending limit and a proxy in front of it | Send requests in a loop | HTTP 429 after the limit, 2026-12-18 | A dashboard alert nobody reads | Key theft from a laptop not tested (security lead) |
+| Control | Boundary | Where enforced | Check | Evidence | Weak fix the check must catch | Remaining risk (owner) | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A refund runs only as the exact action a person approved | money | Server code and database | Replay the approval with a changed amount | HTTP 409, no new payment row, 2026-12-17 | An `approved` flag the model can set | An approval stays valid for fifteen minutes (payments lead) | enforced |
+| One customer cannot read another customer's records | knowledge | Database access rule per customer | Query as customer A for a customer B record | 0 rows returned, 2026-12-17 | A prompt that says "never show other customers" | Search cache not tested (search team) | enforced |
+| A leaked model key cannot create a large bill | workload | Provider spending limit and a proxy in front of it | Send requests in a loop | HTTP 429 after the limit, 2026-12-18 | A dashboard alert nobody reads | Key theft from a laptop not tested (security lead) | enforced |
 
 Two rules keep the map accurate.
 
@@ -72,10 +67,11 @@ Two rules keep the map accurate.
 
 Think of a home inspector's report. It does not list the cracked paint and the leaking gas pipe with equal weight. It puts the gas pipe first, says what it did not inspect, such as the attic, and leaves the decision about what to repair to the owner.
 
-Rank each finding by two questions:
+Rank each finding with three questions, in this order. Each one only breaks a tie left by the one before.
 
-- **Impact:** what could this move? Money, data across customers, or secrets such as keys and tokens come first.
-- **Ease of the path:** how many steps does an attacker need, and do they need special access?
+1. **Who can reach it?** A finding that needs no credential comes before one that needs any valid login, and that comes before one that needs a specific role.
+2. **What is lost?** A secret that opens other systems, or money that leaves, comes before data across customers, and that comes before a wrong record or a refusal that leaves no trace.
+3. **How repeatable is it?** A finding that works on every request comes before one that needs something used up each time.
 
 Fix or contain the top few. **Contain** means reduce the harm without a full fix, for example by cutting a key's limit. Then verify each fix with a check that fails before and passes after, together with a check that the permitted case still works.
 
@@ -94,7 +90,7 @@ The NIST AI Risk Management Framework (AI RMF 1.0, NIST AI 100-1, January 2023, 
 - Walk the application by trust boundary. At each one ask: what is the control, where is it enforced, and what is the evidence.
 - The control-to-evidence map has one row per control: the check, the dated evidence, the weak fix it must catch, and the remaining risk with an owner.
 - No evidence means "not tested". Old evidence is stale.
-- Rank by impact and ease. Fix or contain the top few, prove each with a check that fails then passes, and list what remains.
+- Rank by who can reach it, then what is lost, then how repeatable it is. Fix or contain the top few, prove each with a check that fails then passes, and list what remains.
 
 You can now assess an AI application you did not build. You can hand over evidence, with the remaining risk stated.
 

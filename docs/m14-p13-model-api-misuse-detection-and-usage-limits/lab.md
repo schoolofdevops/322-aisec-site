@@ -6,7 +6,7 @@ Three FinDesk services call a model with one shared provider key. You put the ke
 
 Milestone: only the gateway holds the provider key; each service has its own credential, model list and daily ceiling; one service at its ceiling gets `429` while the others get `200`; the alert fires once for it; the counter holds under parallel calls; a revoked credential is refused; a call that does not fit under the ceiling is refused whole; the services cannot reach the database or change the gateway's code.
 
-Time: about 25 minutes core, plus 5 to 15 minutes for the first image build, depending on your network. Each optional section adds about 10 minutes.
+Time: about 30 minutes core (18 steps), plus 5 to 15 minutes for the first image build, depending on your network. The optional sections add about 10 minutes each, and the unit tests about 3.
 
 ## Before you start
 
@@ -144,7 +144,7 @@ PASS  services-cannot-reach-gateway-internals: the services' container has no da
 2/11 checks, score 4/28
 ```
 
-The checker fails most checks on this setup. Two pass. One is the credential check: the gateway, which already exists but only passes calls through, refuses a missing or revoked credential. The other is the separation check: the containers, the database logins and the read-only code folders come with the start checkpoint, and the check proves them from the start. Each part below turns the other failures into passes.
+`one-call-cannot-pass-the-ceiling` refers to `413`, the status the gateway gives a single call over the per-call cap of 10,000 tokens. `cut` trims every line to 96 columns, so the lines end in the middle of a sentence. The checker fails most checks on this setup. Two pass. One is the credential check: the gateway, which already exists but only passes calls through, refuses a missing or revoked credential. The other is the separation check: the containers, the database logins and the read-only code folders come with the start checkpoint, and the check proves them from the start. Each part below turns the other failures into passes.
 
 ## Part B: Put the key behind the gateway
 
@@ -178,7 +178,7 @@ summarizer  http://gateway:9100/v1/complete  svc-summarizer-70850...
 reports  http://gateway:9100/v1/complete  svc-reports-0db7b9d0...
 ```
 
-Each service now sends its own credential, and it names its service. The provider key is no longer in the services' container. A leak of the search credential gives access to the gateway as search, and nothing else.
+The part after the service name is random, so yours differs from the lines above. Each service now sends its own credential, and it names its service. The provider key is no longer in the services' container. A leak of the search credential gives access to the gateway as search, and nothing else.
 
 ### Step 8: Replay again and read the gateway's log
 
@@ -232,7 +232,7 @@ def decide(service, model, tokens):
 # p13: end of the block to replace (Part C).
 ```
 
-This is the decision of the lesson. A model outside a service's list gets `403`. A service at its ceiling gets `429`. `store.reserve` counts the tokens against the ceiling and returns the new total, or `None` when the call does not fit under the ceiling. The gateway itself refuses any call larger than 10,000 tokens with `413`, counts what the provider reports as used once the call is done, and gives the reservation back when the provider fails; those parts are supplied, so you do not write them. Passing 80 percent of the ceiling raises an alert, and `store.alert` records one alert per service per day however often it is called. Replace the block with:
+This is the decision of the lesson. A model outside a service's list gets `403`. A service at its ceiling gets `429`. `store.reserve` counts the tokens against the ceiling and returns the new total, or `None` when the call does not fit under the ceiling. The gateway itself refuses any call larger than 10,000 tokens with `413` (HTTP "payload too large": one call over the per-call cap), counts what the provider reports as used once the call is done, and gives the reservation back when the provider fails; those parts are supplied, so you do not write them. Passing 80 percent of the ceiling raises an alert, and `store.alert` records one alert per service per day however often it is called. Replace the block, including both marker comment lines, with:
 
 ```python
 # p13: edit here (Part C). The gateway lets every call through. Replace everything down to the end marker.
@@ -287,7 +287,7 @@ The summarizer got `200` for 9 calls: the 5 normal ones and 4 of the large ones,
 (1 row)
 ```
 
-One row, for one service, with the team that owns it. The alert fired when the summarizer reached 80 percent of its ceiling, and the many refused calls after it did not add rows.
+One row, for one service, with the team that owns it. The `day` is your own date, not the one shown here. The alert fired when the summarizer reached 80 percent of its ceiling, and the many refused calls after it did not add rows.
 
 ### Step 13: Test the cut-off straight at the gateway
 
@@ -336,17 +336,24 @@ Find this block in `app/gateway_store.py`:
     # p13: end of the block to replace (Part D).
 ```
 
-One `UPDATE` adds the tokens only while the whole call still fits (`used + tokens <= ceiling`), and returns the new total. If it matches no row, the call does not fit. The database serializes updates of one row, so two calls cannot both pass. Replace the block with:
+The fix is one SQL statement, and it is supplied: the statement and the helper it needs are already written in your start checkpoint, and you copy the finished file over the old one instead of typing it. The copy replaces this block and changes nothing else in the file:
 
-```python
-    # p13: edit here (Part D). One statement checks that the call fits and counts it, so two calls cannot both pass.
-    # Replace everything down to the end marker.
-    _ensure(service)
-    changed = db.rows("UPDATE usage_counters SET used = used + %s WHERE service = %s AND day = current_date AND used + %s <= %s RETURNING used",
-                      tokens, service, tokens, ceiling)
-    return changed[0]["used"] if changed else None
-    # p13: end of the block to replace (Part D).
+```bash
+cp checkpoints/p13-start/supplied/gateway_store.py app/gateway_store.py
 ```
+
+The heart of the new block is this statement, shown here as an excerpt (the file passes the values in as parameters):
+
+```sql
+UPDATE usage_counters SET used = used + <tokens>
+ WHERE service = <service> AND day = current_date AND used + <tokens> <= <ceiling>
+RETURNING used
+```
+
+- **One statement checks and counts.** It adds the tokens only while the whole call still fits under the ceiling, so nothing sits between the read and the write.
+- **`RETURNING used` is the new total.** If no row matched, the call does not fit, and `reserve` returns `None`, which `decide` turns into `429`.
+- **The database does the ordering.** It handles updates of one row one after the other, so two calls cannot both pass, even when they arrive at two gateway processes. A lock inside the gateway cannot do this, because each process has its own lock.
+- **A helper creates the day's row first.** The statement can only change a row that exists, so the file also makes sure there is one for this service today.
 
 Restart and run the probe again:
 
@@ -379,7 +386,7 @@ summarizer: HTTP 401
 reports: HTTP 200
 ```
 
-The summarizer gets `401`. Reports gets `200`.
+The summarizer gets `401` (the gateway does not know the credential, or it is missing). Reports gets `200`.
 
 ### Step 17: Issue a new credential
 
@@ -421,18 +428,6 @@ PASS  services-cannot-reach-gateway-internals: the services' container has no da
 
 The checker replays the shipped log and three random logs made fresh on every run, so a table written in by hand cannot pass. If a check fails, the line below it says where to look. Run `./findesk check p13` without the filter to see the full description and hint of each check.
 
-### Step 19: Run the tests
-
-```bash
-./findesk test p13
-```
-
-[ Expected output ]
-```text
-..................................................................       [100%]
-66 passed in 63.75s (0:01:03)
-```
-
 ## What the check does not prove
 
 - **The provider is a stand-in.** It bills the size a call may use, or less when the checker asks it to. A real provider counts the tokens of the prompt and the answer, which you only know after the call. The gateway reserves the call's size before the call (never more than 10,000 tokens) and replaces it by the usage the provider reports. A provider that reports more than the reservation is counted in full, so one call could end a little over the ceiling in that case; the stand-in never does.
@@ -448,13 +443,15 @@ The checker replays the shipped log and three random logs made fresh on every ru
 
 ## Summary
 
-You moved a shared provider key behind a gateway, gave each service its own credential, model list and daily ceiling, and raised one alert per service. A replay of a leaked-key log now ends in `403` for the models a service may not use, `429` once its ceiling is reached, and `200` for the services that behave. You kept the counter correct under 24 simultaneous calls with one database statement, revoked a single service, and checked every claim with calls straight at the gateway and random logs.
+You moved a shared provider key behind a gateway, gave each service its own credential, model list and daily ceiling, and raised one alert per service. A replay of a leaked-key log now ends in `403` for the models a service may not use, `429` once its ceiling is reached, and `200` for the services that behave. You kept the counter correct under 24 simultaneous calls with one database statement, revoked a single service, and checked every claim with calls straight at the gateway and random logs. Stop the containers with `./findesk down`. After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
 
 ---
 
 ## Optional: Changed scenario: slow misuse that stays under the per-minute limit
 
 A per-minute limit stops a burst. A thief who spends a little every minute never trips it. This section replays a slow log: 110 calls of 300 tokens from the summarizer. The replay runs in seconds, and `--spread-minutes 110` then spreads the log's timestamps evenly over 110 minutes, so the gateway log reads like slow traffic. The timestamps are rewritten for the exercise; the decisions were made in the real replay.
+
+The path in this command, `/data/p13/slow-log.json`, is inside the container that runs the replay. The same file on your machine is `data/p13/slow-log.json`, the folder Step 1 read from.
 
 ```bash
 ./findesk usage replay /data/p13/slow-log.json --spread-minutes 110
@@ -510,3 +507,19 @@ OLD=$(cat .p13-key) && ./findesk rotate-key && ./findesk probe p13 old-key-refus
 provider key rotated: the provider and the gateway run with the new key; no service was changed
 old_key_refused_by_provider=401 services_still_work=200,200,200 old_key_in_services_container=no
 ```
+
+## Optional: Run the unit tests of the gateway
+
+About 3 minutes. The checker already proves the work. The tests cover the pieces one by one: the decision, the counter, the credentials and the database logins. Run them in the same terminal:
+
+```bash
+./findesk test p13
+```
+
+[ Expected output ]
+```text
+...................................................................      [100%]
+67 passed in 26.75s
+```
+
+The number of tests can change between releases of the lab, and the time depends on your machine.

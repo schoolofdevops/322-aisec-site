@@ -682,7 +682,7 @@ The start checkpoint sends the customer list and an audit copy to an outside add
 
 ## Teardown
 
-Stop the containers with `./findesk down`. The database volume and the files you edited stay, so you can come back to this project. `./findesk reset` returns files and data to the start checkpoint, and `docker compose down -v` also removes the database volume. The next project starts from its own checkpoint, so nothing here needs to be removed first.
+Stop the containers with `./findesk down`. The files you edited stay, so you can come back to this project, and `./findesk reset` returns files and data to the start checkpoint. The next project starts from its own checkpoint, so nothing here needs to be removed first. After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
 
 ```bash
 ./findesk down

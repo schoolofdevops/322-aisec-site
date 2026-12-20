@@ -492,7 +492,7 @@ The numbers in the last line will match what you see only if you have added no t
 
 ## Summary
 
-You reproduced a token issued for the reporting service working against the MCP server, a read-only token calling a tool that writes, and a local MCP server that read a secret from the environment, a file outside its folder and the network. You made the remote server check the audience and the scope of each tool, so a wrong token gets 401 or 403 and no tool runs, and you put the local server in a box with one read-only folder, no network, no environment and no extra rights. A checker proved both from HTTP statuses, audit rows and `docker inspect`.
+You reproduced a token issued for the reporting service working against the MCP server, a read-only token calling a tool that writes, and a local MCP server that read a secret from the environment, a file outside its folder and the network. You made the remote server check the audience and the scope of each tool, so a wrong token gets 401 or 403 and no tool runs, and you put the local server in a box with one read-only folder, no network, no environment and no extra rights. A checker proved both from HTTP statuses, audit rows and `docker inspect`. Run `./findesk down` when you want to stop the containers. After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
 
 ---
 

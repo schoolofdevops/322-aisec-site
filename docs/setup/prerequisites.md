@@ -31,6 +31,18 @@ the exact per-tool requirements.
 Supported architectures: Apple Silicon (arm64) and Intel/AMD (amd64). On Windows, labs run **inside
 WSL2** (Ubuntu recommended) — a native PowerShell shell is not a supported lab shell.
 
+:::note[Project 12 only: two more tools and more free memory]
+
+Project 12 (Runtime Hardening, module 13) runs a small Kubernetes cluster on your machine, so it needs two tools that no other project uses and more free memory:
+
+- **kind** (runs a Kubernetes cluster inside a Docker container) and **kubectl** (the Kubernetes command line). The project was validated with kind v0.33.0 and kubectl v1.37.0. Install steps and the version check are on the [Environment](environment.md#project-12-only-kind-and-kubectl) page.
+- **About 4 GB of free memory for your Docker engine.** The cluster itself adds about 1 GB while the project runs. If Docker Desktop or your VM is limited to a smaller share of your RAM, raise the limit before you start module 13.
+- **About 2 GB of extra free disk** for the cluster's node image (1.3 GB) and the small image the project builds.
+
+You do not need them for any other project, and you can skip this until you reach module 13.
+
+:::
+
 ## Get the course repo
 
 All labs live in one repository. Clone it now:

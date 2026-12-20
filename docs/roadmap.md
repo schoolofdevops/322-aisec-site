@@ -14,16 +14,16 @@ addition is recorded in the change log below.
 | M3 | Data Leakage Prevention in a RAG Assistant | Project 02 | In production |
 | M4 | Agent Permissions and Action Authorization | Project 03 | In production |
 | M5 | MCP Integration Security | Project 04 | In production |
-| M6 | AI Coding Assistant and Repository Access Security | Project 05 | Planned |
-| M7 | AI Component and Dependency Verification | Project 06 | Planned |
-| M8 | Financial API Hardening Against Automated Abuse | Project 07 | Planned |
-| M9 | Repeatable AI Security Evaluations | Project 08 | Planned |
+| M6 | AI Coding Assistant and Repository Access Security | Project 05 | In production |
+| M7 | AI Component and Dependency Verification | Project 06 | In production |
+| M8 | Financial API Hardening Against Automated Abuse | Project 07 | In production |
+| M9 | Repeatable AI Security Evaluations | Project 08 | In production |
 | M10 | Security Alert Triage with a Constrained AI Assistant | Project 09 | In production |
-| M11 | Incident Investigation and Containment | Project 10 | Planned |
+| M11 | Incident Investigation and Containment | Project 10 | In production |
 | M12 | AI Security Checks in CI/CD | Project 11 | In production |
-| M13 | Runtime Hardening on Docker and Kubernetes | Project 12 | Planned |
-| M14 | Model API Misuse Detection and Usage Limits | Project 13 | Planned |
-| M15 | Financial-Services AI Security Assessment | Project 14 | Planned |
+| M13 | Runtime Hardening on Docker and Kubernetes | Project 12 | In production |
+| M14 | Model API Misuse Detection and Usage Limits | Project 13 | In production |
+| M15 | Financial-Services AI Security Assessment | Project 14 | In production |
 
 "In production" marks the modules of the first release. They change to Available when the release is published.
 
@@ -39,3 +39,4 @@ it. Each project page lists what it assumes.
 | 2026-12-18 | Module 3 is in review. Project 02 runs in replay mode by default and was also run in live mode with one model (`claude-haiku-5-5`). |
 | 2026-12-19 | Lessons, slide decks and quizzes for modules 4 to 15 are published for review. Their project pages are still placeholders: each project is added when its checks pass. |
 | 2026-12-19 | Module 4 is in review with Project 03 (approval-bound refunds), run in replay and in live mode with one model (`claude-haiku-5-5`). |
+| 2026-12-20 | Projects 04 to 14 (modules 5 to 15) are in review. Every project runs in replay mode by default, has a start and a reference checkpoint, and went through a security review and a first-time-learner walk. Project 08 has a live-mode recording made with `claude-haiku-5-5`. Project 12 needs kind and kubectl. |
