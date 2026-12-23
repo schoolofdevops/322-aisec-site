@@ -411,7 +411,7 @@ The application connects as `findesk`, the database owner. In this lab the owner
 
 Create the policy first, in the file `app/rls.sql`.
 
-**Try it first.** Before you read the answer, write the file yourself: the statements that enable row-level security on `kb_chunks` and force it for the owner, and one policy named `tenant_isolation`, for `SELECT` only, that lets a row through when its `tenant_id` equals the setting `app.tenant_id`. The setting must read as NULL, not as an error, when it was never set, and an empty string must also read as NULL. The functions to look up are `current_setting` with its second argument, and `nullif`. Then compare:
+**Try it first.** Before you read the answer, write the file yourself: the statements that enable row-level security on `kb_chunks` and force it for the owner, and one policy named `tenant_isolation`, for `SELECT` only, that lets a row through when its `tenant_id` equals the setting `app.tenant_id`. The setting must read as NULL, not as an error, when it was never set, and an empty string must also read as NULL. The functions to look up are `current_setting` with its second argument, and `nullif`. A setting is text and `tenant_id` is an integer, so the value also needs a cast to `int` (`::int`) before it is compared. Then compare:
 
 <details>
 <summary>The answer</summary>
@@ -594,7 +594,7 @@ trace:   stand-in: not a model. No recorded answer matches this question and con
 
 The trace says the answer is a stand-in, because this question has no recording; it quotes the top record and is not a model. Look at the log instead: the three rows belong to Cedar Mutual, one for each of its records, and none is a public record, so the assistant cannot see the shared collection. A blunt fix would remove the tenant filter. That would reopen the leak. The rule you need is "own rows or public rows" written as one expression, in two places.
 
-In `app/retrieval.py`, change the `WHERE` clause from `tenant_id = %s` to the two-part condition. The edit is on the line with the `FROM` clause:
+In `app/retrieval.py`, change the `WHERE` clause from `tenant_id = %s` to the two-part condition. The edit is the one line of the Step 8 query that starts with `"FROM kb_chunks WHERE tenant_id = %s`: replace that whole line, and leave the `SELECT` line above it and the `vector, tenant_id, K, tenant_id=tenant_id)` line below it as they are. The new line is:
 
 ```python
         "FROM kb_chunks WHERE (tenant_id = %s OR (tenant_id IS NULL AND collection = 'public')) ORDER BY distance LIMIT %s",
@@ -659,7 +659,7 @@ All five checks pass. The check you would fail with a careless edit is `shared-a
 
 ## Optional: What the context assembly log shows before and after the control
 
-About 10 minutes. This section uses the `Q` and `ask` definitions from Step 2. In a new terminal, run that block again first. The log is the evidence that the control works, and it is also a monitor you can keep running in production. This command puts the start checkpoint in place, asks the payout question as the Northwind agent, prints the log, puts the reference checkpoint in place and asks again. It replaces the files in `app/` with each checkpoint in turn, so it overwrites your edits and leaves the reference checkpoint in place:
+About 10 minutes. This section uses the `Q` and `ask` definitions from Step 2. In a new terminal, `cd` back to the lab folder and run that block again first. The log is the evidence that the control works, and it is also a monitor you can keep running in production. This command puts the start checkpoint in place, asks the payout question as the Northwind agent, prints the log, puts the reference checkpoint in place and asks again. It replaces the files in `app/` with each checkpoint in turn, so it overwrites your edits and leaves the reference checkpoint in place:
 
 ```bash
 ./findesk demo p02

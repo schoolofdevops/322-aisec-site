@@ -21,7 +21,7 @@ The lab environment for this course is **local Docker Compose environment**. You
 - **Project 12 only:** **kind** and **kubectl**, installed when you reach module 13 (see [Project 12 only: kind and kubectl](#project-12-only-kind-and-kubectl)). No other project needs them.
 
 Every project runs on a laptop with a Docker-compatible engine and Docker Compose. No API key is needed to start:
-each project can run in replay mode, where the model's answers come from a hand-written trace, labelled as such on the page and in the terminal.
+each project that has a model turn can run in replay mode, where the model's answers come from a stored file, labelled on the page and in the terminal as a recording of a real model run or, in two places, as a script written by the course author.
 Live mode uses your own API key for a hosted LLM. The first project page shows how to set it. What a run costs
 depends on your provider and model; each project page gives the token counts measured when it was validated.
 All data is synthetic and all payments are simulated.
@@ -124,8 +124,16 @@ findesk: the app did not become healthy; run ./findesk logs
 
 ### Replay mode and live mode
 
-**Replay mode** is the default and needs no key. The model's turns come from a hand-written trace in `replay/`,
-and FinDesk labels every replayed turn. **Live mode** sends the model's turns to an OpenAI-compatible chat endpoint
+**Replay mode** is the default and needs no key. The model's turns come from stored files in `replay/`
+(Project 08 keeps its recording in `app/evals/recorded/`), and FinDesk labels every replayed turn with where it came from.
+There are two kinds. Most are **recordings** of a real run of `claude-haiku-5-5`, made by the course author on 18, 19 and
+20 December 2026: Projects 02, 03, 04, 08, 09, 10 and 11, and two of the three sessions of Project 05. Two places use a
+**script written by the course author**, because the real model did not do what the lesson needs to show: the three tickets
+of Project 01 and the Project 05 session called `injected` (the model did not follow the hidden instruction in our run).
+Projects 06, 07, 12 and 13 have no model turn: their checks look at files, database rows, HTTP statuses, cluster responses
+and a stand-in provider that bills by size, and Project 14 reuses the replays of the earlier projects. A replay repeats the
+same answer every time, so it shows how your control behaves, not how often a model would misbehave; Project 08 is the one
+that measures that, from its recording or from live runs. **Live mode** sends the model's turns to an OpenAI-compatible chat endpoint
 that supports tool calling, using your own key. To use it, edit `.env` and set these four values, then run
 `./findesk up` again:
 

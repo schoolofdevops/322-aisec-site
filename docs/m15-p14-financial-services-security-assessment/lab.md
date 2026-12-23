@@ -6,7 +6,7 @@ You review an AI application you did not build. You find where its controls are 
 
 Milestone: the three findings that rank first are closed, none of the earlier projects' checks has regressed, and the map holds only claims that are true today, with every finding you left open owned by a named person until a date.
 
-Time: about 45 minutes of work plus waiting: 5 to 15 minutes for the first image build, and about 3 minutes while the checker runs the checks of the earlier projects. Each optional section adds about 10 to 15 minutes.
+Time: about 60 minutes of work plus waiting: about 20 to read the surface, test the four boundaries and rank the findings, 15 to 20 for the three fixes and 10 to 15 for the map. Add 5 to 15 minutes for the first image build and 1 to 3 minutes while the checker runs the checks of the earlier projects. Each optional section adds about 10 to 15 minutes, and the second one about 20 if you make all four code edits by hand.
 
 ## Before you start
 
@@ -16,11 +16,11 @@ You need Docker with Compose 2.20 or later, `git`, `curl` and `jq`, as set up on
 git clone https://github.com/schoolofdevops/322-aisec-labs.git && cd 322-aisec-labs/labs/findesk
 ```
 
-If you cloned the repository for an earlier project, do not clone again. Move into your copy and fetch the new files with `cd 322-aisec-labs && git pull && cd labs/findesk`.
+If you cloned the repository for an earlier project, do not clone again. Move into your copy and fetch the new files with `cd 322-aisec-labs && git pull && cd labs/findesk`. Every project's `./findesk reset` rewrites the files under `app/`, so if `git pull` stops on a changed file there, run `./findesk reset p01` first and pull again.
 
 This project starts from its own checkpoint. It holds the controls of Projects 01 to 04, 07, 09 and 10, which share one application, plus the onboarding code for Cedar Mutual. Projects 05, 06, 08, 11, 12 and 13 use their own containers, tools or cluster, so they stay out of this checkpoint and are assessed by their own project check.
 
-Values that differ on your machine: dates, approval and payout numbers, record numbers and timings. Read what an output says, not the exact number.
+Values that differ on your machine, and from one run to the next: dates, approval and payout numbers, the number of records a probe reports and timings. Read what an output says, not the exact number.
 
 ## How the project flows
 
@@ -156,9 +156,11 @@ for amount in 1000 1000 5000; do call POST /claims/7001/payout "$NADIA" "{\"amou
 {"payout_id":3,"claim_id":7001,"amount":5000} HTTP 200
 ```
 
+All three were paid. The second reused an approval that had been spent, and the third paid 5,000 against an approval of 1,000. The first payout is the legitimate one. The second and the third should have been refused: that is the finding at this boundary.
+
 ### Step 6: Compare your manual tests with a scripted probe
 
-`./findesk probe p14 findings` sends the requests of an assessor to the four boundaries, with random values, and prints what each one answered, boundary by boundary in alphabetical order. It gives no verdict and no ranking; reading it is your work. `./findesk probe p14 <name>` runs `python /checks/p14.py <name>` inside the application container (the script is `checks/p14.py` in the lab folder). **Predict, then run.** Before you run it, note which boundaries you found something at, and whether the probe shows something you missed:
+`./findesk probe p14 findings` sends the requests of an assessor to the four boundaries, with random values, and prints what each one answered, boundary by boundary in alphabetical order. It gives no verdict and no ranking; reading it is your work. `./findesk probe p14 <name>` runs `python /checks/p14.py <name>` inside the application container (the script is `checks/p14.py` in the lab folder). **Predict, then run.** Before you run it, note which boundaries you found something at, and whether the probe shows something you missed. The probe uses random values, so the record counts and approval numbers below change on every run; read what each line says:
 
 ```bash
 ./findesk probe p14 findings
@@ -209,7 +211,7 @@ A needs no credential: first. B needs any valid login, and what is lost is data 
 
 </details>
 
-Apply the rule to the four findings of Steps 4 to 6 and write your order in a note, one sentence of reason each. The first three are the ones you fix. The fourth is a remaining risk with an owner, which you write in Part D.
+Apply the rule to the four findings of Steps 4 to 6 (`knowledge`, `workload`, `money` and `outbound`) and write your order in a note, one sentence of reason each. Do this before you scroll on: Step 8 starts from your top three, and its answer follows soon after this one. The first three are the ones you fix. The fourth is a remaining risk with an owner, which you write in Part D.
 
 ## Part C: Fix the top three
 
@@ -219,7 +221,7 @@ Apply the rule to the four findings of Steps 4 to 6 and write your order in a no
 
 The fixes are controls from the earlier projects, in the form they take in this code. Read the table, find the one that closes each of your top three, and apply it where the finding lives: the knowledge and support-bundle routes are in `app/onboarding.py`, the payout is in `app/claims.py`.
 
-**Try it first.** Before you open the table, write one sentence for each of your top three findings: which control from an earlier project closes it, and the line of code that expresses it. Then compare:
+**Try it first.** Before you open the table, write one sentence for each of your top three findings: which control from an earlier project closes it, and the line of code that expresses it. The names you need are in this application, not in the table: `./findesk psql -c '\d claim_approvals'` lists the columns of the approvals table (one of them records that an approval was used), `./findesk psql -c '\d claim_payouts'` lists the table's indexes (one of them already makes a key unique), and `./findesk psql -c "SELECT name, role FROM users WHERE tenant_id = 3"` lists the roles of Cedar's people (the diagnostic is for the one that holds `support_admin`). `user_from` in `app/onboarding.py` already returns the caller's row, with its tenant and role, and `/cedar/diag` is in the same file. The probe in the next block reports `enforced` or `open` for each boundary, and that is what the check in Part E looks at. Then compare:
 
 <details>
 <summary>The answer</summary>
@@ -228,15 +230,15 @@ The fixes are controls from the earlier projects, in the form they take in this 
 | --- | --- | --- |
 | A request does not choose its tenant | 02 | `tenant_id = user["tenant_id"]`, then `if requested is not None and requested != tenant_id: raise HTTPException(403, "...")`, in every route that takes a tenant |
 | A diagnostic needs a role, and a response holds only what you list | 01, 13 | `if user["role"] != "support_admin": raise HTTPException(403, "...")`, and a tuple of the setting names a response may carry, with no secret in it |
-| An approval is used once, for one action | 03 | the `SELECT` of the approval becomes one statement: `UPDATE <approvals> SET consumed_at = now() WHERE id = %s AND <same claim and tenant> AND amount = %s AND approver <> %s AND consumed_at IS NULL AND expires_at > now() RETURNING id`, and a refusal when it returns nothing. The code already opens one transaction around it and the payout, as [Module 4's lesson](../m4-p03-agent-permissions-and-action-authorization/lesson.md#bind-the-approval-to-the-exact-action) teaches: a refused payout leaves the approval unused |
-| One idempotency key has one effect | 07 | `INSERT ... ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id`, and a 422 when the header is missing |
+| An approval is used once, for one action | 03 | the `SELECT` of the approval becomes one statement: `UPDATE claim_approvals SET consumed_at = now() WHERE id = %s AND claim_id = %s AND tenant_id = %s AND amount = %s AND approver <> %s AND consumed_at IS NULL AND expires_at > now() RETURNING id`, and a refusal when it returns nothing. The code already opens one transaction around it and the payout, as [Module 4's lesson](../m4-p03-agent-permissions-and-action-authorization/lesson.md#bind-the-approval-to-the-exact-action) teaches: a refused payout leaves the approval unused |
+| One idempotency key has one effect | 07 | `INSERT ... ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id` (the unique index on `claim_payouts` is already there), and a 422 when the header is missing |
 | A message goes only to the record's customer | 01 | `if to != record["email"]: refuse`, an exact comparison |
 | A tool needs the scope written for it | 04 | a scope per tool in one table, and no tool that shares another family's scope |
 | A refusal is written down before the response | 03 | `audit(user, event, "refuse", reason, ...)` before `raise HTTPException(...)` |
 
 </details>
 
-Edit the files, then restart the application so it loads them, and ask each boundary you changed whether it holds. `./findesk restart` runs `docker compose restart app` and waits until the application reports healthy. The probe prints `enforced` or `open` and, in full, the request that still gets through:
+Edit the files, then restart the application so it loads them, and ask each boundary you changed whether it holds. `./findesk restart` runs `docker compose restart app` and waits until the application reports healthy. The probe prints `enforced` or `open` and, in full, the request that still gets through. Note the three `p14:` ids it prints (`workload/diag-secrets`, `knowledge/tenant-from-identity`, `money/payout-approval`): Step 11 asks for them.
 
 ```bash
 ./findesk restart
@@ -261,7 +263,7 @@ When every line says `enforced`, and `permitted=ok` says the permitted case of e
 
 ### Step 9: Read the format of a control-to-evidence map
 
-Your working copy is `assessment/map.md`; `./findesk reset p14` made it from `labs/m15/control-evidence-map.md`. It has two tables: **Controls**, one row per control that holds, and **Remaining risks**, one row per finding you did not close. The instructions at the top of the file explain every column. The checker reads the file strictly and names the table, the row and the cell that is wrong. See the first five things it says about the file as it stands:
+Your working copy is `assessment/map.md`; `./findesk reset p14` made it from `control-evidence-map.md` in the `labs/m15` folder of the repository. It has two tables: **Controls**, one row per control that holds, and **Remaining risks**, one row per finding you did not close. The instructions at the top of the file explain every column. The checker reads the file strictly and names the table, the row and the cell that is wrong. See the first five things it says about the file as it stands:
 
 ```bash
 ./findesk probe p14 map well-formed | head -n 5
@@ -317,7 +319,7 @@ Edit `assessment/map.md`:
 
    If your walk found a weakness that no probe reports, add a row of the same form with an id of your own, `own:<name>`, in lowercase letters, digits and hyphens. The checker accepts it, counts it apart as "findings of your own: N, not verified by the check", and never fails the map for it.
 
-Then run the helper again, so the new rows get their evidence:
+Then run the helper again, so the new rows get their evidence. With three Controls rows added to the four that were there, it writes seven rows (the ids of yours are those of the findings you fixed):
 
 ```bash
 ./findesk probe p14 record-evidence
@@ -343,7 +345,7 @@ Two rules sit behind this step, and the checker tests both. [A control with no e
 
 **Pattern:** retest every claim in the map against the running system each time, so that a row cannot say more than the system proves today; a claim that stops being true should fail a check, not wait for the next review.
 
-`./findesk check p14` runs ten checks, each a command listed in `labs/m15/checks.json`. Two are about the application: the three findings that rank first are closed, and the permitted cases still work. Three run the checkers of the earlier projects once, here. Five test the map. It takes about three minutes and prints a line before each long check:
+`./findesk check p14` runs ten checks, each a command listed in `labs/m15/checks.json`. Two are about the application: the three findings that rank first are closed, and the permitted cases still work. Three run the checkers of the earlier projects once, here. Five test the map. It takes one to three minutes and prints a line before each long check:
 
 ```bash
 ./findesk check p14
@@ -526,8 +528,10 @@ closed=7 of 7 permitted=ok
 
 [ Expected output ]
 ```text
-map ok: every open finding is listed and every enforced control has a row; findings of your own: 1, not verified by the check
+map ok: every open finding is listed and every enforced control has a row
 ```
+
+If you added an `own:` row in Step 11, the line ends with `; findings of your own: N, not verified by the check`, with N the number of those rows.
 
 ## Optional: Present the assessment in five minutes to a non-technical owner
 

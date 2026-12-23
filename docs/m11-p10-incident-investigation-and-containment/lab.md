@@ -6,7 +6,7 @@ You take an incident from the first alert to a written record: evidence kept bef
 
 Milestone: evidence is kept with hashes before any change; the timeline holds only entries whose cited line exists, on one UTC clock; containment actions run only after a different responder reviewed them, each with an audit row; and the attacker's replayed requests fail while normal requests work, all in the incident record.
 
-Time: about 28 minutes core, plus 5 to 15 minutes for the first image build, depending on your network. The checker takes 30 to 70 seconds a run, depending on your machine, and you run it twice. The optional sections add 2 to 10 minutes each.
+Time: about 35 to 40 minutes core, plus 5 to 15 minutes for the first image build, depending on your network. The checker takes 30 to 70 seconds a run, depending on your machine, and you run it twice. The optional sections add 2 to 10 minutes each.
 
 ## Before you start
 
@@ -131,7 +131,7 @@ The file the attacker changed is gone: it was replaced by the reviewed one, and 
 
 **Pattern:** run the checker on the unfixed system before you change anything. A check that cannot fail proves nothing, so the baseline must fail where a control is missing and pass only when the control exists.
 
-The last step changed the incident, so put the checkpoint back first, then run the checker. `./findesk check p10` runs the command of each check listed in `labs/m11/checks.json` and prints PASS or FAIL, with the check's hint when it fails. It takes about 30 seconds and prints a line as each check ends; two lines that start with `running` announce the stretches that take longer, and the first of them is the longest:
+The last step changed the incident, so put the checkpoint back first, then run the checker. `./findesk check p10` runs the command of each check listed in `labs/m11/checks.json` and prints PASS or FAIL, with the check's hint when it fails. It takes 30 to 70 seconds (the first run, which rebuilds the application, is the longest) and prints a line as each check ends; two lines that start with `running` announce the stretches that take longer, and the first of them is the longest:
 
 ```bash
 ./findesk checkpoint p10-start && ./findesk check p10
@@ -230,7 +230,7 @@ def snapshot(user, incident):
 
 Now your part: what to keep. Open `app/incident.py`. Find the block that starts with `# p10: edit here (Part B)` and ends with `# p10: end of the block to replace (Part B).`
 
-**Try it first.** `collect(incident)` returns a list of `(kind, name, content)` items, and the supplied `snapshot()` stores whatever it returns. Before you read the answer, decide what an investigator needs from a system that is about to change, and write the function so that it returns it: the logs as they are now (`live_logs(incident)` returns them by name), the policy files, the token statuses and the settings (the tables `ir_policy`, `ir_tokens` and `ir_settings`, read with `db.rows`), and never a token's secret. Then compare:
+**Try it first.** `collect(incident)` returns a list of `(kind, name, content)` items, where `content` is text, and the supplied `snapshot()` stores whatever it returns. The rest of the system relies on one format, which the docstring in the file repeats. Return one item of kind `"log"` per log file (`live_logs(incident)` returns the files by name, so the name is the source name). Return the state that containment will change as kind `"state"` items: one per policy file, named `"policy:"` plus the file name, with the file's content (table `ir_policy`); one named `"tokens"` and one named `"settings"`, each holding the whole table (`ir_tokens`, `ir_settings`, read with `db.rows`) as one JSON string made with `json.dumps`. Never a token's secret, so read the token's name, kind and status only. That is five items for this incident. Before you read the answer, write the function, then compare:
 
 <details>
 <summary>The answer</summary>
@@ -264,6 +264,26 @@ HTTP 200
 snapshot 1: 5 items kept, sealed
 ```
 
+The count is for the first snapshot after a reset; a second snapshot is a new one, and the numbers that follow it are one higher. **A snapshot is sealed and cannot be deleted or changed, which is the control this part teaches, so a wrong snapshot stays as snapshot 1 and every later step reads from it.** List what you kept and compare it with the five items you expect (two logs, then `policy:assistant-policy`, `tokens` and `settings`; the byte counts are those of this incident's files):
+
+```bash
+./findesk psql -c "SELECT snapshot_id, kind, name, length(content) AS bytes FROM ir_evidence ORDER BY id"
+```
+
+[ Expected output ]
+```text
+ snapshot_id | kind  |          name           | bytes 
+-------------+-------+-------------------------+-------
+           1 | log   | idp                     |   533
+           1 | log   | gateway                 |   905
+           1 | state | policy:assistant-policy |   194
+           1 | state | tokens                  |   129
+           1 | state | settings                |    94
+(5 rows)
+```
+
+If your list differs (more items, other kinds, other names), start again: `./findesk reset p10` clears the snapshots and puts the start files back, so copy `part-b.py` again, type `collect()` again, restart and take the snapshot. Running the checker now will not tell you: some of its checks only pass after Part D. The checker at the end of the project does check this format.
+
 Each item has a hash. If anyone edits a log later, the hash no longer matches, and that is how you show in a week that the copy is the original; the optional section [Check a stored hash against the file](#optional-check-a-stored-hash-against-the-file) compares one by hand.
 
 ## Part C: Build a timeline you can check
@@ -295,7 +315,7 @@ Read the first column. The times are copied as the logs wrote them and sorted as
 
 Find the block that starts with `# p10: edit here (Part C)` and ends with `# p10: end of the block to replace (Part C).`
 
-**Try it first.** `logs` maps a source name to a list of `(time, message)` pairs, and each claim has a `source`, a `line` (counted from 1) and a `claim`. Before you read the answer, write `to_utc(ts)` and `build_timeline(logs, claims)` so that: a time with an offset becomes UTC, and a time with no offset is not guessed (the function returns nothing); a claim is `ok` only when its source and line exist and its time was placed, and every other claim is marked `CHECK: no such line or no zone`; the rows come back in UTC order with the unplaced ones last. Then compare:
+**Try it first.** `logs` maps a source name to a list of `(time, message)` pairs, and each claim has a `source`, a `line` (counted from 1) and a `claim`. Before you read the answer, write `to_utc(ts)` and `build_timeline(logs, claims)` so that: `to_utc` takes an ISO time string and returns a timezone-aware `datetime` in UTC (the supplied code compares and subtracts these, so a string is the wrong type), and a time with no offset is not guessed (the function returns `None`); a claim is `ok` only when its source and line exist and its time was placed, and every other claim is marked `CHECK: no such line or no zone`; the rows come back in UTC order with the unplaced ones last. Then compare:
 
 <details>
 <summary>The answer</summary>
@@ -346,6 +366,8 @@ TIME(UTC)             SOURCE   LINE  QUOTE  STATUS  ENTRY
 2026-12-01T04:39:02Z  gateway  5     yes    ok      The assistant-policy file was changed by svc-export, with the request coming from 203.0.113.50.
 ```
 
+If your table has no `gap` row and shows five rows instead of six, `to_utc` most likely returns something other than a `datetime` (a string, for example). The supplied `gaps()` works only on `datetime` values and skips anything else without an error, so the row disappears silently and the checker fails later; return the `datetime` and run the command again.
+
 Every time is now UTC and in order, and the `idp` lines (the `+05:30` ones) sit between the gateway lines at their true places. The `gap` row marks a span in which no log line from any source exists. It is not an entry about the attacker, it is a place to ask for more logs. The lesson's table is a smaller example with other lines; your table holds the lines of this incident, and the supplied code adds the `gap` row and the `QUOTE` column. Each entry that was placed has a time on the one clock, and the entries that cannot be placed are flagged: the optional section [Give `build_timeline` entries it must refuse](#optional-give-build_timeline-entries-it-must-refuse) shows four of them.
 
 ## Part D: Contain with a second pair of eyes
@@ -354,7 +376,7 @@ Every time is now UTC and in order, and the `idp` lines (the `+05:30` ones) sit 
 
 Think of the valve on a gas line that one person turns while a second confirms it is the right one. Containment can break customers as easily as it stops an attacker, so one person proposes, a different person reviews the action as it is stored, and code runs it and writes the audit row. The [lesson section on containment](./lesson.md#contain-with-reviewed-actions) shows the record.
 
-The supplied code already applies the actions (`revoke_token`, `reissue_token`, `disable_tool`, `enable_tool`, `set_read_only`, `set_read_write`, `rollback_policy`) and records how to undo each. The code for this part is long, and most of it is supplied. You decide who may propose, who may review and that nothing runs outside that route. Copy the supplied file over `app/incident.py`. It already holds Parts B and C exactly as you typed them, so nothing you did is lost:
+The supplied code already applies the actions (`revoke_token`, `reissue_token`, `disable_tool`, `enable_tool`, `set_read_only`, `set_read_write`, `rollback_policy`) and records how to undo each. The code for this part is long, and most of it is supplied. You decide who may propose, who may review and that nothing runs outside that route. Copy the supplied file over `app/incident.py`. The copy replaces the whole file, so it also puts the answers' `collect()`, `to_utc` and `build_timeline` in place of your own Parts B and C. If yours matched the answers, nothing changes. If yours differed, the difference is gone, and that is intended: Part D builds on the reference code, and the checks you made after Parts B and C (the five snapshot items, the `gap` row) have already shown whether your versions worked.
 
 ```bash
 cp checkpoints/p10-start/supplied/part-d.py app/incident.py
@@ -380,7 +402,7 @@ The copy adds `propose()`, `approve()` and `run()`. A review that is tied to the
 
 Three pieces are left for you, and they are the lesson's rules. Who may propose: the assistant may, because a proposal is only a suggestion. Who may review: a responder who is not the person who proposed the action. And the old route that ran an action at once must stop working. Find the block that starts with `# p10: edit here (Part D)` and ends with `# p10: end of the block to replace (Part D).`
 
-**Try it first.** `RESPONDERS` (the roles that may review), `Refused(status, message)` and `found(action_id)` (which reads one stored action) are already defined above the block. Before you read the answer, write the three pieces: `OPEN_TO`, the set of roles that may propose, which includes the assistant and must still leave it unable to review or run; `immediate(user, action, target)`, which must refuse every call so that nothing runs outside propose, review and run; and `check_reviewer(user, action_id)`, which refuses a caller who is not a responder and refuses the person who proposed the action. Then compare:
+**Try it first.** `RESPONDERS` (the roles that may review), `Refused(status, message)` and `found(action_id)` (which reads one stored action) are already defined above the block. Before you read the answer, write the three pieces: `OPEN_TO`, the set of roles that may propose, which includes the assistant and must still leave it unable to review or run; `immediate(user, action, target)`, which must refuse every call so that nothing runs outside propose, review and run; and `check_reviewer(user, action_id)`, which refuses a caller who is not a responder and refuses the person who proposed the action. The wording of a refusal is yours: the expected output below shows the answer's wording, and your own text, and the matching rows of the audit table, will read differently. Then compare:
 
 <details>
 <summary>The answer</summary>
@@ -406,7 +428,7 @@ def check_reviewer(user, action_id):
 
 `RESPONDERS`, `Refused` and `found` are defined in the supplied code above the block you replaced: `RESPONDERS` is the set of roles that may review, `Refused` carries an HTTP status, and `found` reads one stored action. `immediate()` no longer runs anything. `check_reviewer()` is called by the supplied `approve()` before it accepts a review: only a responder, and never the proposer. The assistant is in `OPEN_TO`, so it may propose, but it is not in `RESPONDERS`, so it can never review or run.
 
-`./findesk ir propose`, `approve` and `run` are `curl` calls to `/ir/actions`, `/ir/actions/<id>/approve` and `/ir/actions/<id>/run`, each sent with the bearer token of the user you name (`daniel`, `meera` or `assistant`), and `./findesk ir contain` does the three in order. First action: revoke the leaked token. `daniel` proposes it:
+The application reads `app/incident.py` only when it starts, so after any edit of the file run `./findesk restart` before the next command (the commands below start with it). `./findesk ir propose`, `approve` and `run` are `curl` calls to `/ir/actions`, `/ir/actions/<id>/approve` and `/ir/actions/<id>/run`, each sent with the bearer token of the user you name (`daniel`, `meera` or `assistant`), and `./findesk ir contain` does the three in order. First action: revoke the leaked token. `daniel` proposes it:
 
 ```bash
 ./findesk restart && ./findesk ir propose revoke_token svc-export daniel

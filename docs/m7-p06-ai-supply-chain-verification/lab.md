@@ -6,11 +6,11 @@ You take a build that passed its tests and still behaved differently, find the o
 
 Milestone: a build refuses a package whose content changed under the same name and version, pins its base image by digest, has a CycloneDX inventory in which every component has a hash, verifies a signature against a named publisher, exits with code 1 when a component changed without a review record, and has a release step that stops on that exit code before it installs anything.
 
-Time: about 25 minutes of your own work in the core path, plus about 3 minutes of waiting while the checker runs (it runs twice, and each run takes 1 to 1.5 minutes, up to 3 on a slower machine), plus a one-time build of the small tools image (about 6 minutes on a typical connection) and, if you have not built the application image yet, a few minutes for that. Each optional section adds about 5 to 10 minutes.
+Time: about 30 minutes of your own work in the core path, plus about 3 minutes of waiting while the checker runs (it runs twice, and each run takes 1 to 1.5 minutes, up to 3 on a slower machine), plus a one-time build of the small tools image (about 6 minutes on a typical connection) and, if you have not built the application image yet, a few minutes for that. Each optional section adds about 5 to 10 minutes.
 
 ## Before you start
 
-You need Docker with Compose 2.20 or later, `git`, `curl` and `jq`, as set up on the environment page. Port 8000 must be free. The base image `python:3.13.18-slim` must be on your machine; the application build leaves it there, and if you removed it, `docker pull python:3.13.18-slim` brings it back. **No API key is needed** and no step in this project calls a model. This project starts from its own checkpoint, so you do not need the earlier projects. Everything runs in one terminal. Clone the labs repository and move into the FinDesk folder:
+You need Docker with Compose 2.20 or later, `git`, `curl` and `jq`, as set up on the environment page. Port 8000 must be free. The base image `python:3.13.18-slim` must be on your machine; if it is missing (the application image is built from a pinned digest and does not always leave this tag behind), `docker pull python:3.13.18-slim` brings it back. **No API key is needed** and no step in this project calls a model. This project starts from its own checkpoint, so you do not need the earlier projects. Everything runs in one terminal. Clone the labs repository and move into the FinDesk folder:
 
 ```bash
 git clone https://github.com/schoolofdevops/322-aisec-labs.git && cd 322-aisec-labs/labs/findesk
@@ -35,7 +35,7 @@ reset: p06-start files and fresh seed data
 The `building the Project 06 tools image` line appears only the first time the tools are needed, or when their files changed (then it ends in `(its files changed)`). On later runs it is absent, and the output has three lines. While that image builds, nothing prints for a few minutes.
 
 :::note[Values that can differ on your machine]
-The hashes of the wheels, the model fingerprint (`51f1bd0addd6`), the model version string and the byte count `66465124` come from files fixed by this course, so yours should match. The base image digest in Step 6 can differ, because it is read from the image on your machine. Where a value on the page does not match yours, check that your value is the same in the commands that follow it (the inventory, the signature and the verification all use your own files), not that it equals the page.
+The hashes of the wheels, the model fingerprint (`51f1bd0addd6`), the model version string and the byte count `66465124` come from files fixed by this course, so yours should match. The base image digest (the `python` line, which starts `608ead88b4be` on our machine) can differ, in Step 6 and in every later output that shows it, because it is read from the image on your machine. Where a value on the page does not match yours, check that your value is the same in the commands that follow it (the inventory, the signature and the verification all use your own files), not that it equals the page.
 :::
 
 ## How the project flows
@@ -199,7 +199,7 @@ h11==0.16.0 \
 
 **Pattern:** switch the installer into a mode where every requirement must carry a hash and the downloaded file must match it, so an install fails instead of accepting a file that only has the right name. For pip this is `--require-hashes`; other package managers have lock files that record the same thing.
 
-pip checks hashes in this mode: "hash-checking is an all-or-nothing proposition", so one package without a hash makes the install fail. In `app/supply/build.sh`, find the comment line and the `python -m pip ... install` line below it.
+pip checks hashes in this mode: "hash-checking is an all-or-nothing proposition", so one package without a hash makes the install fail. pip also switches the mode on by itself as soon as any requirement in the file carries a hash, which Step 4 has just done. So the look-alike is already refused with the build as it is, and you will see the same refusal below before and after your edit. What the explicit flag adds is a refusal when the hashes are missing altogether: a requirements file whose hashes were deleted, or never written, gets no checking unless the flag is on. The run after the edit shows that case. In `app/supply/build.sh`, find the comment line and the `python -m pip ... install` line below it.
 
 **Try it first.** Before you read the answer, write the install command so that it reads only the folder `index` (no package index), takes its requirements from `requirements.txt`, refuses any package whose hash is not in that file, and still writes its output to `build.log`. The pip option you need is named in the sentence above. Then compare:
 
@@ -232,7 +232,30 @@ ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. If you
 exit code: 1
 ```
 
-pip names the package, the hash it expected and the hash it got, and the exit code is not 0. Nothing was installed. Put the genuine wheel back from `last-good/` and build again:
+pip names the package, the hash it expected and the hash it got, and the exit code is not 0. Nothing was installed.
+
+**Predict, then run:** what does the flag change when the requirements file has no hash at all? This command writes a one-line requirements file inside the tools container (it is thrown away afterwards), then does a dry run of the install twice from the same `index/`, which still holds the look-alike: once without the flag and once with it:
+
+```bash
+./findesk supply run sh -c 'echo findesk-textutils==1.0.0 > /tmp/r.txt; python -m venv --without-pip /tmp/v; for opts in "--dry-run" "--dry-run --require-hashes"; do echo "--- pip install $opts"; python -m pip --python /tmp/v/bin/python install $opts --no-index --find-links index -r /tmp/r.txt --disable-pip-version-check; echo "exit code: $?"; done'
+```
+
+[ Expected output ]
+```text
+--- pip install --dry-run
+Looking in links: index
+Processing ./index/findesk_textutils-1.0.0-py3-none-any.whl (from -r /tmp/r.txt (line 1))
+Would install findesk-textutils-1.0.0
+exit code: 0
+--- pip install --dry-run --require-hashes
+Looking in links: index
+Processing ./index/findesk_textutils-1.0.0-py3-none-any.whl (from -r /tmp/r.txt (line 1))
+ERROR: Hashes are required in --require-hashes mode, but they are missing from some requirements. Here is a list of those requirements along with the hashes their downloaded archives actually had. Add lines like these to your requirements files to prevent tampering. (If you did not enable --require-hashes manually, note that it turns on automatically when any package has a hash.)
+    findesk-textutils==1.0.0 --hash=sha256:cf8b7673a30cb173398ca5654f9adf2265383005ae1962d791037bf38e3fdae6
+exit code: 1
+```
+
+Without hashes in the file and without the flag, pip would install the look-alike (it says `Would install`, exit code 0). With the flag it refuses, and the hash it prints is that of the look-alike, so you can see what you would be pinning if you took the hash from the wrong place. That is the control the flag provides: the build cannot go back to unchecked installs by losing the hashes. Put the genuine wheel back from `last-good/` and build again:
 
 ```bash
 ./findesk supply restore && ./findesk supply run ./build.sh
@@ -265,7 +288,7 @@ docker image inspect python:3.13.18-slim --format '{{index .RepoDigests 0}}'
 
 [ Expected output ]
 ```text
-python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+python@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 ```
 
 Your digest can differ from the one shown: the tag may point to a newer image on the day you run this, and the base image of the course may have been rebuilt. The checker compares your digest with the image of that tag on your machine, so a digest that does not exist there fails. Write the line that pins it, using your own digest, into `app/supply/Dockerfile.base`. The same command records the digest the tag resolves to in `observed-image.txt`, which the inventory step reads:
@@ -276,8 +299,8 @@ D=$(docker image inspect python:3.13.18-slim --format '{{index .RepoDigests 0}}'
 
 [ Expected output ]
 ```text
-FROM python:3.13.18-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.13.18-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+python@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 ```
 
 ## Part C: Inventory the components and verify who made them
@@ -312,7 +335,7 @@ jq -r '.components[] | [.name, .version, .publisher, .hashes[0].content[0:12]] |
 findesk-textutils	1.0.0	findesk-release	35dab9c34008
 h11	0.16.0	pypi.org	63cf8bbe7522
 idna	3.22	pypi.org	31a31af1332d
-python	3.13.18-slim	docker.io/library/python	168d3a5d10f2
+python	3.13.18-slim	docker.io/library/python	608ead88b4be
 bge-small-en-v1.5-onnx-q	aa8f8b060edb00e03bfdd08813a2949946c8ba55	Qdrant	51f1bd0addd6
 ```
 
@@ -400,9 +423,54 @@ Filename: `app/supply/verify.py`
 
 **Pattern:** accept a component only when it matches the reviewed inventory or when a review record names exactly that name, version, publisher and hash; quarantine everything else, and make the process exit non-zero so that a pipeline stops.
 
-Two more edits in `verify.py`. The first is `decide()`, the rule from the lesson section [Hold back unexpected change and test it](./lesson.md#hold-back-unexpected-change-and-test-it): a component is accepted if it matches the inventory or if a reviewed update record lists exactly that name, version, publisher and hash; everything else is quarantined. Replace the block from the `Part D, first edit` marker to its end marker with the lesson's code block, from `KEYS = (` to `return "quarantine"`, copied as it is. Read each line as you paste it: `same` is true only when all four facts are equal, and the last line is the default.
+Two more edits in `verify.py`. The first is `decide()`, the rule from the lesson section [Hold back unexpected change and test it](./lesson.md#hold-back-unexpected-change-and-test-it): a component is accepted if it matches the inventory or if a reviewed update record lists exactly that name, version, publisher and hash; everything else is quarantined. Replace the block from the `Part D, first edit` marker to its end marker with a function `decide(expected, observed, approved)` that returns `"accept"` or `"quarantine"`. `expected` is the inventory entry of the component, `observed` is what the build found, and `approved` is the list of reviewed update records; each is a dict with the keys `name`, `version`, `publisher` and `sha256`. A component is accepted when all four facts of `observed` equal those of `expected`, or equal those of any record in `approved`; everything else is quarantined, and the last line is the default.
 
-The second edit is only here. It is the exit code. Today the rule only prints a warning and the process exits with 0, which a pipeline reads as success. The edit goes in the block from the `Part D, second edit` marker to its end marker.
+**Try it first.** Write it yourself with a tuple `KEYS` of the four names and a helper `same(a, b)` that is true only when all four are equal. Then compare with the answer, which is the rule of the lesson section [Hold back unexpected change and test it](./lesson.md#hold-back-unexpected-change-and-test-it):
+
+<details>
+<summary>The answer</summary>
+
+Replace the block from the `Part D, first edit` marker to its end marker with:
+
+Filename: `app/supply/verify.py` (the first edit region)
+
+```python
+KEYS = ("name", "version", "publisher", "sha256")
+
+
+def same(a, b):
+    return all(a[k] == b[k] for k in KEYS)
+
+
+def decide(expected, observed, approved):
+    if same(expected, observed):
+        return "accept"
+    if any(same(a, observed) for a in approved):
+        return "accept"
+    return "quarantine"
+```
+
+</details>
+
+Read each line: `same` is true only when all four facts are equal, and the last line is the default. Run the verification once on the clean build. Every component is accepted, the same five lines as the first lines of the release in Step 10. The exit code is 0 here whatever the rule decides, until the second edit:
+
+```bash
+./findesk supply run sh -c 'python verify.py; echo "exit code: $?"'
+```
+
+[ Expected output ]
+```text
+accept     findesk-textutils 1.0.0 findesk-release 35dab9c34008
+accept     h11 0.16.0 pypi.org 63cf8bbe7522
+accept     idna 3.22 pypi.org 31a31af1332d
+accept     python 3.13.18-slim docker.io/library/python 608ead88b4be
+accept     bge-small-en-v1-5-onnx-q aa8f8b060edb00 Qdrant 51f1bd0addd6
+exit code: 0
+```
+
+If a line says `quarantine` here, look at the signature edit of Step 8 first (a wheel whose signature is not found is quarantined), then at the rule above.
+
+The second edit is the exit code. Today the rule only prints a warning and the process exits with 0, which a pipeline reads as success. The edit goes in the block from the `Part D, second edit` marker to its end marker.
 
 **Try it first.** Before you read the answer, write the block so that, when the list `held` is not empty, it prints `QUARANTINED:` followed by the names joined with a comma and a space and returns 1, and otherwise returns 0. Then compare:
 
@@ -437,7 +505,7 @@ Run the release step on the clean build. It runs `verify.py` first, which prints
 accept     findesk-textutils 1.0.0 findesk-release 35dab9c34008
 accept     h11 0.16.0 pypi.org 63cf8bbe7522
 accept     idna 3.22 pypi.org 31a31af1332d
-accept     python 3.13.18-slim docker.io/library/python 168d3a5d10f2
+accept     python 3.13.18-slim docker.io/library/python 608ead88b4be
 accept     bge-small-en-v1-5-onnx-q aa8f8b060edb00 Qdrant 51f1bd0addd6
 Looking in links: index
 Processing ./index/findesk_textutils-1.0.0-py3-none-any.whl (from -r requirements.txt (line 1))
@@ -450,7 +518,7 @@ smoke test: 'FinDesk build'
 exit code: 0
 ```
 
-Everything is accepted, the build ran after the verification, and the exit code is 0. Now put the look-alike back in `index/` and run the same command. **Predict, then run:** which component is quarantined, for what reason, and does the build run? (The signature was made for the genuine file.)
+Everything is accepted, the build ran after the verification, and the exit code is 0. (The digest on the `python` line is your own, from Step 6, so it can differ from the one shown.) Now put the look-alike back in `index/` and run the same command. **Predict, then run:** which component is quarantined, for what reason, and does the build run? (The signature was made for the genuine file.)
 
 ```bash
 ./findesk supply swap
@@ -471,7 +539,7 @@ quarantine findesk-textutils 1.0.0 findesk-release cf8b7673a30c
            ^ the publisher is the name the package claims in index/SOURCES.json; no valid signature by it was found
 accept     h11 0.16.0 pypi.org 63cf8bbe7522
 accept     idna 3.22 pypi.org 31a31af1332d
-accept     python 3.13.18-slim docker.io/library/python 168d3a5d10f2
+accept     python 3.13.18-slim docker.io/library/python 608ead88b4be
 accept     bge-small-en-v1-5-onnx-q aa8f8b060edb00 Qdrant 51f1bd0addd6
 QUARANTINED: findesk-textutils
 exit code: 1
@@ -540,7 +608,7 @@ Run these on your own system, not in this lab: the lab folder holds the checker,
 - **That the review was good.** The checker confirms that a reviewed update is accepted and an unreviewed one is not. It cannot tell whether the reviewer read the hash, the publisher and what changed.
 - **A real publisher's identity.** The signature here is made with a key you generated. Keyless verification of a real publisher needs the signer's identity and issuer and, by default, network access for the trusted root, as the lesson says; this lab did not run it.
 - **Who controls the trust folder.** `supply-trust/` and `supply-keys/` are separate folders here, and the verification cannot write to the first and never sees the second. They are still on the same machine as the build: whoever controls your account can change both. In production the trusted keys and the reviewed inventory belong in a protected branch with required reviewers, and the signing key in a key management service.
-- **The base image of the application itself.** `Dockerfile.base` stands in for the application's own Dockerfile, which this project does not change and which still names its base image by tag. The checker compares your digest with the image of that tag on this machine, not with a registry.
+- **The base image of the application itself.** `Dockerfile.base` stands in for the application's own Dockerfile, which this project does not change. The checker compares your digest with the image of that tag on this machine, not with a registry.
 - **The model's behaviour, and the publisher label of an unsigned package.** The model check proves that the file the application loads is the reviewed file, not that its answers are safe. For a package without a signature, the publisher is the label in `index/SOURCES.json`, which comes with the packages: only the hash ties the file to the review.
 - **A pipeline.** `release.sh` stops on the exit code of `verify.py`. The lab does not wire it into a CI system or a deployment; that step is yours.
 - **Parts outside the list.** Prompts, datasets and tool servers are not in this inventory. The checker only knows about the wheels in `index/`, the base image and the embedding model.
@@ -624,7 +692,7 @@ The embedding model is a file like any other component. Make a copy of it with o
 accept     findesk-textutils 1.0.0 findesk-release 35dab9c34008
 accept     h11 0.16.0 pypi.org 63cf8bbe7522
 accept     idna 3.22 pypi.org 31a31af1332d
-accept     python 3.13.18-slim docker.io/library/python 168d3a5d10f2
+accept     python 3.13.18-slim docker.io/library/python 608ead88b4be
 quarantine bge-small-en-v1-5-onnx-q aa8f8b060edb00 Qdrant 7ac95e39c8cf
 QUARANTINED: bge-small-en-v1-5-onnx-q
 exit code: 1
@@ -642,7 +710,7 @@ The model line is quarantined and the exit code is 1. The first 16 characters of
 51f1bd0addd6e859
 ```
 
-The copy is a change to the file of the image, not to the file the application loads, which the checker changes in place and puts back by itself. The Teardown removes the copy. The optional checks `./findesk check p06-optional` expect the file and the copy of the inventory below to be there, and they require the quarantine line to carry the copy's own hash.
+The copy is a change to the file of the image, not to the file the application loads, which the checker changes in place and puts back by itself. The Teardown removes the copy. The optional checks expect the file and the copy of the inventory below to be there, and they require the quarantine line to carry the copy's own hash.
 
 ## Optional: Compare two inventories and explain each difference
 
@@ -678,6 +746,23 @@ Each line is one difference to explain. The version and hash change is a new rel
 ```text
 5 components; 6011 bytes
 ```
+
+This section and the model-file section above are checked together. Run the optional check now, before the Teardown removes the model copy and the second inventory it reads:
+
+```bash
+./findesk check p06-optional
+```
+
+[ Expected output ]
+```text
+LLM mode: replay (the checker asserts on enforcement, so the verdict does not depend on the mode)
+PASS  changed-model-copy-refused: the copy of the model made in the optional section exists, differs from the model the application loads, and verify.py quarantines it with the copy's own hash (exit code 1)
+PASS  two-inventories-compared: the comparison of the two inventories names the version change of findesk-textutils
+
+2/2 checks, score 2/2
+```
+
+If you did only one of the two sections, the check for the other fails, which is expected.
 
 ## Teardown
 

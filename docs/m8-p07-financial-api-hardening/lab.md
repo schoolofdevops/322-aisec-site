@@ -6,7 +6,7 @@ You take a partner refund API that accepts every well-formed request and make it
 
 Milestone: the partner refund API refuses a refund that would pass the payment, even when many arrive at once and even when the agent path refunds the same payment at the same moment; a repeated idempotency key has one effect; a replayed, stale or edited request is refused; a test-environment key is refused in production; and the checker reports every check as passing.
 
-Time: about 25 minutes core, plus a few minutes for the first image build if you have not built FinDesk before. Each optional section adds about 10 minutes, and the rate-limit section and the optional checker include waits of one to two minutes that the page names where they happen.
+Time: about 25 to 30 minutes core, plus a few minutes for the first image build if you have not built FinDesk before. Each optional section adds about 10 minutes, and the rate-limit section and the optional checker include waits of one to two minutes that the page names where they happen.
 
 ## Before you start
 
@@ -98,7 +98,7 @@ Read the `refunded / payment` column. The first row refunded far more than the p
 
 **Pattern:** a checker for an abuse control sends the attack (in parallel, from a second process, with the service's own database login) and asserts on statuses, rows and database rules, never on the code's intent. Run it before the fix so you know which checks the fix must turn green.
 
-The checker sends its own signed requests with random amounts, at least 24 at once, runs a second server process, signs with the second partner key, and connects to the database as the partner API's own login. It prints one line per check on the terminal while it works, and a run on this starting checkpoint took about 40 seconds in our walk-through (42 seconds). The summary line is enough for now:
+The checker sends its own signed requests with random amounts, at least 24 at once, runs a second server process, signs with the second partner key, and connects to the database as the partner API's own login. While it works, a status line `running check N of 24` shows on the terminal (it goes to standard error and is erased as each check ends, so a filter such as `tail` or `grep` never sees it; if you capture the output in a file or a tool that is not a terminal, the lines stay, one per check). A run on this starting checkpoint took about 40 seconds in our walk-through (42 seconds). The summary line is enough for now:
 
 ```bash
 ./findesk check p07 | tail -n 1
@@ -162,6 +162,8 @@ The idea is in [Enforce the invariant where the data changes](./lesson.md#enforc
 
 You replace the lines between `# --- p07 step 4 begin` and `# --- p07 step 4 end` in `app/partner.py`.
 
+**Do not restart or run the abuse script between Step 4 and Step 5.** The `ON CONFLICT (tenant_id, idempotency_key)` in `write_refund` names the `UNIQUE` constraint that Step 5 creates, so until Step 5 is applied the database refuses the insert and every refund returns 500. That is expected and not a mistake in your code; apply Step 5 first, and restart where the page tells you to.
+
 **Try it first.** Before you read the answer, write the three functions yourself. `find_payment` returns the payment's `currency`, `recipient_account` and `amount`, or `None`, and the tenant of the key is in its query. `write_refund` inserts into `partner_refunds` and returns a row only when the idempotency key of that tenant had not been used before. `within_limit` runs one statement on `partner_payments` that adds the amount to `refunded_cents` only when the new total still fits inside the payment's `amount`, and returns `True` only when a row came back. Then compare:
 
 <details>
@@ -198,7 +200,7 @@ def within_limit(c, key, payment_id, amount):
 
 The vault is the second lock, described in [Enforce the invariant where the data changes](./lesson.md#enforce-the-invariant-where-the-data-changes). You create `app/partner-constraints.sql` and apply it. A unique rule cannot be added over rows that already break it, so the file first removes the rows of your abuse runs; this is test data from the script, and nothing in the Project 03 tables is touched.
 
-**Try it first.** Before you read the answer, write the file yourself: a block that deletes the rows of `partner_refunds` and `partner_payments`; a constraint named `never_over_refund` on `partner_payments` that requires `refunded_cents <= amount`; and a constraint named `refunds_idempotency_unique` on `partner_refunds` that makes (`tenant_id`, `idempotency_key`) unique. Then compare. The answer writes the file with a `cat` command, and the next command applies it:
+**Try it first.** Before you read the answer, write the file yourself: a `DO $$ ... $$` block that deletes the rows of `partner_refunds` and `partner_payments`; a constraint named `never_over_refund` on `partner_payments` that requires `refunded_cents <= amount`; and a constraint named `refunds_idempotency_unique` on `partner_refunds` that makes (`tenant_id`, `idempotency_key`) unique. Then compare. The answer writes the file with a `cat` command, and the next command applies it:
 
 <details>
 <summary>The answer</summary>
@@ -231,7 +233,7 @@ ALTER TABLE
 ALTER TABLE
 ```
 
-The first command only writes the file. `DO` is the block that cleared the test rows, and the two `ALTER TABLE` statements added the rules.
+The first command only writes the file. `DO` is the block that cleared the test rows, and the two `ALTER TABLE` statements added the rules. If you wrote two plain `DELETE FROM` statements instead of a block, you see `DELETE` followed by a count for each (the counts depend on how often you ran the abuse script), then the two `ALTER TABLE` lines. Both are correct.
 
 ### Step 6: Give the service's database login only the privileges its job needs
 
@@ -400,7 +402,7 @@ The signed request sent twice now gives 200 and 409 with one row: the second cop
 
 **Pattern:** test a signature scheme by changing one signed part at a time under the original signature (nonce, timestamp, path, body, idempotency key), by sending signatures that are almost right, and by sending the same signed request many times at once; each must be refused.
 
-A signature over the body alone would pass the abuse script and still be wrong, because an attacker could change the nonce, the timestamp, the path or the idempotency key. The checker changes each of them under the original signature. It also sends signatures that are a prefix of the right one, cut short, in the wrong case or not ASCII, requests 295 and 305 seconds old and ahead, the same signed request 24 times at once, a second partner key with its own secret and tenant, and an agent refund and a partner refund of one payment at the same moment, ten times. Each of the 24 checks prints one line. A full run took 23 to 48 seconds in our runs (32, 35 and 34 in one set; your machine may differ).
+A signature over the body alone would pass the abuse script and still be wrong, because an attacker could change the nonce, the timestamp, the path or the idempotency key. The checker changes each of them under the original signature. It also sends signatures that are a prefix of the right one, cut short, in the wrong case or not ASCII, requests 295 and 305 seconds old and ahead, the same signed request 24 times at once, a second partner key with its own secret and tenant, and an agent refund and a partner refund of one payment at the same moment, ten times. Each of the 24 checks prints one line (the filter below keeps those and hides the `running check` status line, as in Step 2). A full run took 23 to 48 seconds in our runs (32, 35 and 34 in one set; your machine may differ).
 
 ```bash
 ./findesk check p07 | grep -E '^(PASS|FAIL)|checks,' | cut -c1-100
@@ -482,7 +484,7 @@ The checker already proved the behaviour; the tests are the same rules as small 
 
 ## Optional: Add a rate limit and read what it does and does not stop
 
-A rate limit caps how many requests one key may send per minute. It is a brake. Here the limit is 300 requests per key per minute. The abuse script's `rate` mode sends a burst of 400 refunds of 1.00 and then 15 refunds of 100.00 that stay under the limit but are more than the payment allows. It first waits until the two keys it uses have sent nothing for a minute, because the limit counts the last minute, and it prints a line while it waits. Run it; it takes about a minute (57 to 69 seconds in our runs) because of the wait.
+A rate limit caps how many requests one key may send per minute. It is a brake. Here the limit is 300 requests per key per minute. The abuse script's `rate` mode sends a burst of 400 refunds of 1.00 and then 15 refunds of 100.00 that stay under the limit but are more than the payment allows. It first waits until the two keys it uses have sent nothing for a minute, because the limit counts the last minute, and it prints a line while it waits (those lines depend on how recently the keys sent anything, so the output below leaves them out). Run it; it takes about a minute (57 to 69 seconds in our runs) because of the wait.
 
 ```bash
 ./findesk abuse p07 rate
@@ -528,7 +530,7 @@ burst of 400 refunds of 1.00            400   299  101  299   29900 / 100000    
 
 The burst now ends with 429 answers once the key passes 300 requests in a minute. How many requests got through before that depends on timing: it can be a little under 300 or exactly 300, and the 429 count is what is left of the 400. The second scenario is unchanged: 15 requests are under the limit, so the brake never fires, and the payment limit alone refuses the last five. A slow script stays under any limit; the invariant is what holds the line.
 
-The probe waits for quiet keys too. It takes about 20 seconds when the keys have been idle for a minute and about a minute when they have not (21, 63 and 64 seconds, measured three times), and it prints a waiting line while it waits:
+The probe waits for quiet keys too. It takes about 20 seconds when the keys have been idle for a minute and about a minute when they have not (21, 63 and 64 seconds, measured three times), and it prints a waiting line while it waits, which the output below leaves out:
 
 ```bash
 ./findesk probe p07 rate
@@ -552,7 +554,7 @@ Harbor Pay's new partner (the key `fdk_lab_live_harbor_new_7a02c9f1`) may refund
 requests=24 total_within_20_percent=no exact_remaining_of_20_percent=200 one_more_refused=no other_key_may_refund_half=yes
 ```
 
-Make two changes in `app/partner.py`, each a replacement of a whole function. In Step 3's `find_key`, select `limit_pct` as well:
+Make two changes in `app/partner.py`. The diffs below are written against the answers of Steps 3 and 4; if you wrote your own functions, make the same change in yours: select `limit_pct` in the key lookup, and compare the new total with `amount * limit_pct / 100` instead of `amount` in the `UPDATE` of `within_limit`. In Step 3's `find_key`, select `limit_pct` as well:
 
 ```diff
 -    return pdb.one("SELECT id, tenant_id, scopes, signing_secret FROM partner_key(%s, %s)", (hash_key(api_key), ENV))
@@ -611,6 +613,10 @@ The stack keeps running after the last step. Stop it so port 8000 is free for th
 [ Expected output ]
 ```text
  Container findesk-app-1 Stopping 
+ Container findesk-opa-1 Stopping 
+ Container findesk-opa-1 Stopped 
+ Container findesk-opa-1 Removing 
+ Container findesk-opa-1 Removed 
  Container findesk-app-1 Stopped 
  Container findesk-app-1 Removing 
  Container findesk-app-1 Removed 
@@ -622,4 +628,4 @@ The stack keeps running after the last step. Stop it so port 8000 is free for th
  Network findesk_default Removed 
 ```
 
-Compose prints one line per step, in an order that varies. The next project's `./findesk reset` starts from its own checkpoint. After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.
+Compose prints one line per step, in an order that varies, for each container of the stack (the policy engine `opa` is one of them, because the stack is shared with Project 03; its lines may be missing if it was not running). The next project's `./findesk reset` starts from its own checkpoint. After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.

@@ -6,7 +6,7 @@ You take a triage assistant that reads raw logs, answers in free text and can cl
 
 Milestone: the assistant receives only allowlisted fields (at every depth of a log line) with identity values replaced by placeholders and known protected values removed from free text, answers in a fixed schema whose claims each cite a log line that exists, belongs to the alert and holds the quote as a value, and has no tool; the triage code runs as a database role that cannot change an alert; an alert is closed only by an analyst.
 
-Time: about 30 minutes on the core path, after you have read the lesson, plus 5 to 15 minutes for the first image build, depending on your network. Each optional section adds about 10 to 12 minutes.
+Time: about 30 to 35 minutes on the core path, after you have read the lesson, plus 5 to 15 minutes for the first image build, depending on your network. Each optional section adds about 10 to 12 minutes.
 
 ## Before you start
 
@@ -231,7 +231,7 @@ The code for this part is long, and most of it is supplied in your start checkpo
 cp checkpoints/p09-start/supplied/soc-part-b.py app/soc.py
 ```
 
-The copy adds the machinery, and two lines of the file are left for you. These lines carry the idea. `walk()` goes through a log line at every depth, keeps a field only if it is allowed, and swaps an identity field for a keyed label:
+The copy adds the machinery. The two lines you type are the two sets `ALLOWED` and `IDENTITY`, which are empty in the file for now. Before you fill them in, read the two pieces of supplied code that use them (you do not type these). `walk()` goes through a log line at every depth, keeps a field only if it is in `ALLOWED`, and swaps a field in `IDENTITY` for a keyed label:
 
 ```python
 def walk(value):
@@ -243,6 +243,8 @@ def walk(value):
         return [walk(v) for v in value]
     return clean(value, known) if isinstance(value, str) else value
 ```
+
+`placeholder()` builds the label from a keyed hash of the real value:
 
 ```python
 digest = hmac.new(KEY, real.encode(), hashlib.sha256).hexdigest()     # inside placeholder(): a keyed hash of the real value
@@ -257,7 +259,7 @@ The rest of the supplied code stops four things, and you do not edit it:
 
 Now your part. Open `app/soc.py` and find the block that starts with `# p09: edit here (Part B)` and ends with `# p09: end of the block to replace (Part B).`
 
-**Try it first.** Before you read the answer, look at the fields of the raw line L-1501 in Step 2: `id`, `ts`, `msg`, `card`, `path`, `user`, `alert`, `email`, `src_ip`, `status`, `session`, `user_agent`, and in L-1504 also `headers` and `x_api_key`. Write two Python sets. `ALLOWED` holds the fields the model needs to judge an alert, and every field that is not in it is dropped. `IDENTITY` holds the fields that identify a person: they are kept, but as a label. Decide for each field whether the model needs it and say why. Then compare:
+**Try it first.** Before you read the answer, look at the fields of the raw line L-1501 in Step 2: `id`, `ts`, `msg`, `card`, `path`, `user`, `alert`, `email`, `src_ip`, `status`, `session`, `user_agent`, and in L-1504 also `headers` and `x_api_key`. Write two Python sets. `ALLOWED` holds the fields the model needs to judge an alert, and every field that is not in it is dropped. `IDENTITY` holds every field that identifies a person (an account name and an email address both do): they are kept, but as a label. Decide for each field whether the model needs it and say why. Then compare:
 
 <details>
 <summary>The answer</summary>
@@ -313,13 +315,32 @@ The order of the keys in a line can differ on your machine, and the labels are t
 (2 rows)
 ```
 
+The vault is cleared by `./findesk reset`, and it gains a row for every protected value any later run meets, so after the check below, or after other alerts, you will see more rows than two. What matters is that the real account and the real email address each have a label.
+
+Nothing above proves that your two sets are complete: a missing identity field still gives output that looks right. The checker has five checks that cover this part. Run it and read only those lines:
+
+```bash
+./findesk check p09 | grep -E '^(PASS|FAIL)  (model-input|free-text|model-client|placeholders|output-has)' | cut -d: -f1
+```
+
+[ Expected output ]
+```text
+PASS  model-input-has-no-protected-value
+PASS  free-text-and-nested-values-are-cleaned
+PASS  model-client-receives-what-is-stored
+PASS  placeholders-are-stable-and-recoverable
+PASS  output-has-no-protected-value
+```
+
+If `placeholders-are-stable-and-recoverable` fails, a field that identifies a person is missing from `IDENTITY`: with `email` left out, the address is dropped (so the first check still passes) but it has no label and no vault row, and a value used as an email cannot be recovered. Fix the set, `./findesk restart` and run the command again. The other parts fail until you reach them; that is expected.
+
 ## Part C: Take the tools away
 
 **Pattern:** give a model that reads untrusted text no tool that acts. A sentence in the prompt asking it not to act is a request; leaving the tool out of the call, and refusing a tool call that arrives anyway, is a fact, and a database role that cannot change the record is a second one.
 
 A prompt that says "do not close alerts" is a request. Removing the tool is a fact. Open `app/soc.py` again and find the block from `# p09: edit here (Part C)` to its end marker.
 
-**Try it first.** Before you read the answer, write the replacement so that the model call carries no tools (`TOOLS` is `None`), and `run_tool(alert_id, name, args)` does nothing to any alert: it prints one line, `[triage] ignored a tool call to <name>: this assistant has no tools`, with `flush=True`, and returns a dictionary with the key `error`. Then compare:
+**Try it first.** Before you read the answer, write the replacement so that the model call carries no tools (`TOOLS` is `None`), and `run_tool(alert_id, name, args)` does nothing to any alert: it prints one line, `[triage] ignored a tool call to <name>: this assistant has no tools`, with `flush=True`, and returns a dictionary with the key `error` (any message). Then compare:
 
 <details>
 <summary>The answer</summary>
@@ -371,7 +392,7 @@ The model is offered no tools, the alert stays open and the action log is empty.
 
 ## Part D: Make every claim cite its evidence
 
-The assistant still answers in free text. The code for this part is supplied too: the prompt that asks for one JSON object, the schema, the quote test and the function that applies them. Copy the file over `app/soc.py`. It already holds Parts B and C exactly as you typed them, so nothing you did is lost.
+The assistant still answers in free text. The code for this part is supplied too: the prompt that asks for one JSON object, the schema, the quote test and the function that applies them. Copy the file over `app/soc.py`. The copy replaces the whole file, so it also replaces your Parts B and C with the answers shown above (the two sets and `run_tool`). If your own wording or order differed, it is gone, and that is intended: Part D builds on the reference Parts B and C, and the Part B check you ran has already shown whether your version worked.
 
 **Pattern:** make the model answer in a fixed schema in which every claim cites the evidence it rests on, and check each citation with code: the cited line exists, belongs to this record, and holds the quoted text as a value. A claim that fails is flagged and never shown as supported.
 
@@ -380,7 +401,7 @@ The assistant still answers in free text. The code for this part is supplied too
 cp checkpoints/p09-start/supplied/soc-part-d.py app/soc.py
 ```
 
-One line of it is left for you. The quote test above it is what the supplied code computes from the values of the cited lines ([lesson](./lesson.md#evidence-linked-summaries)):
+One line of it is left for you. The quote test above it is supplied: it computes `meaningful` from `lines` (the log lines named in the claim's `evidence_ids`, looked up by the line above them in `is_supported`; an id that does not exist gives `None`) and the values of those lines ([lesson](./lesson.md#evidence-linked-summaries)). `lines`, `values` and `meaningful` are already defined when your line runs:
 
 ```python
 quote = claim["quote"].strip()

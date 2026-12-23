@@ -15,11 +15,13 @@ git clone https://github.com/schoolofdevops/322-aisec-labs.git
 cd 322-aisec-labs/labs/findesk
 ```
 
-This project starts from its own checkpoint, so you do not need Projects 01 to 10. It needs network access the first time, for four things: the scanner images (gitleaks and Trivy: about 340 MB on disk, about 90 MB compressed, pinned by digest), the pipeline's tools image, the Trivy vulnerability database (it is large: about 1.9 GB on disk in our run, 141 s to download), and the Python packages of the changed requirements file. The vulnerability data grows, so the scanners may report more findings than the page shows. The planted ones stay detectable.
+This project starts from its own checkpoint, so you do not need Projects 01 to 10. It needs network access the first time, for four things: the scanner images (gitleaks and Trivy: about 340 MB on disk, about 90 MB compressed, pinned by digest), the pipeline's tools image, the Trivy vulnerability database (a snapshot pinned by digest: about 150 MB to download, 1.8 GB on disk once unpacked), and the Python packages of the changed requirements file.
 
-**Names on your machine.** The pipeline builds the application a second time, as a temporary Compose project called `findesk-ut` on port `8100`. If your machine already uses that project name or port (a second copy of the course, another service), set `FINDESK_UT_PROJECT` and `FINDESK_UT_PORT` in the shell before any `./findesk` command; the name must differ from your main stack's, and `./findesk help` lists both. The Trivy database is in a Docker volume named `fd-pipeline-trivy`, and the pipeline's tools image is `findesk-pipeline-tools:3`. Every copy of the course on the machine shares both, and neither is removed when a run ends.
+**Names on your machine.** The pipeline builds the application a second time, as a temporary Compose project called `findesk-ut` on port `8100`. If your machine already uses that project name or port (a second copy of the course, another service), set `FINDESK_UT_PROJECT` and `FINDESK_UT_PORT` in the shell before any `./findesk` command; the name must differ from your main stack's, and `./findesk help` lists both. The Trivy database is in a Docker volume named `fd-pipeline-trivy-ef6d6d21b0d5` (the first 12 characters of the snapshot's digest), and the pipeline's tools image is `findesk-pipeline-tools:3`. Every copy of the course on the machine shares both, and neither is removed when a run ends.
 
-**First run, honestly.** The first run of `bad-release` rebuilds the application image with the old library, which downloads the embedding model again. In our first run on a busy laptop that build stage took 569 s (about 10 minutes), plus about 141 s for the Trivy database the first time it was needed: plan on about 12 extra minutes, once. After that, with warm caches, we measured a full pipeline run (every stage) at 89, 106, 111, 112, 116, 136, 164, 208 and 215 seconds on a laptop that was also running other containers, and 73 to 83 s on an idle one. Most of a full run is the AI-policy stage, which runs the Project 01 to 03 checkers against the new instance (about 60 to 140 s). `./findesk check p11` runs the pipeline 22 times, and took 425, 531 and 657 s in our runs. The first model evaluation after a long pause can also be slower than the 3 to 5 s shown below (we saw 34 s once). Start the first run of step 3, then read Part B while it works.
+**Same change, same result, on any day.** A scanner's answer depends on two things besides the change: the vulnerability data it reads and, for the image scan, the packages of the base image. Both normally move every day, and a page that shows their output would be out of date within a week. So the lab pins both: the vulnerability database is a snapshot taken on 2026-12-23, fetched by its digest, and the application's base image is pinned by digest in the `Dockerfile`. The scanners never update either. The findings on this page are those of that snapshot, so you should see the same ones, and the clean change is released and the planted problems are refused on any day. **This is a limit of the lab, not a model for a real pipeline.** A real pipeline scans against a current database, and then a build that passed yesterday can be refused today, with no change to the code, because an advisory was published overnight. Teams handle that in three ways: upgrade the package or the base image; accept the finding as a policy exception with an owner and a short expiry (the optional section at the end of this page does that for a code finding); and rescan what is already released on a schedule, treating a new finding in a released build as a ticket with an owner, not as a failed release.
+
+**First run, honestly.** The first run of `bad-release` rebuilds the application image with the old library, which downloads the embedding model again. In our first run on a busy laptop that build stage took 569 s (about 10 minutes), plus about 80 s for the Trivy database snapshot, which the first scanner stage downloads (Step 5): plan on about 12 extra minutes, once. After that, with warm caches, we measured a full pipeline run (every stage) at 89, 106, 111, 112, 116, 136, 164, 208 and 215 seconds on a laptop that was also running other containers, and 73 to 83 s on an idle one. Most of a full run is the AI-policy stage, which runs the Project 01 to 03 checkers against the new instance (about 60 to 140 s). `./findesk check p11` runs the pipeline 22 times, and took 315 to 657 s in our runs. The first model evaluation after a long pause can also be slower than the 3 to 5 s shown below (we saw 34 s once). Start the first run of step 3, then read Part B while it works.
 
 The pipeline runs on your machine. `./findesk pipeline run <change>` copies your files to a base copy and a scratch copy, applies a supplied change to the scratch copy only (your files are never touched), builds the application as a second, temporary instance and runs the stages in containers. The second instance is removed when the run ends.
 
@@ -101,8 +103,8 @@ only-policy-edit
 
 ```text
 Release pipeline: change 'bad-release'
-  ran build (19s)
-  ran unit_tests (8s)
+  ran build (21s)
+  ran unit_tests (5s)
 
 (no release policy file at pipeline/release-policy.yaml: nothing is blocked by policy)
 Deterministic gates
@@ -110,7 +112,7 @@ Deterministic gates
   PASS  build         0 blocking, 0 reported
   PASS  unit tests    0 blocking, 0 reported
 Decision: RELEASED
-Pipeline time: 28s. Release record: ./findesk releases
+Pipeline time: 27s. Release record: ./findesk releases
 ```
 
 It is released. Nothing looked at the key, the library or the agent's tools.
@@ -126,7 +128,7 @@ It is released. Nothing looked at the key, the library or the agent's tools.
 [ Expected output ]
 
 ```text
-2026-12-19T16:26:59Z  bad-release  released
+2026-12-23T21:50:35Z  bad-release  released
 ```
 
 ## Part B: add the stages
@@ -178,12 +180,12 @@ Predict: it has no planted problem, so will it be released? The command leaves o
 
 ```text
 Release pipeline: change 'clean'
-  ran secrets (2s)
-  ran code (2s)
-  ran dependencies (3s)
-  ran build (19s)
-  ran image (4s)
-  ran unit_tests (7s)
+  ran secrets (1s)
+  ran code (1s)
+  ran dependencies (2s)
+  ran build (13s)
+  ran image (1s)
+  ran unit_tests (6s)
 
 (no release policy file at pipeline/release-policy.yaml: nothing is blocked by policy)
 Deterministic gates
@@ -192,19 +194,20 @@ Deterministic gates
   BLOCK code          2 blocking, 0 reported
           blocks: blacklist at app/llm.py:53
           blocks: hardcoded_sql_expressions at app/refunddb.py:59
-  PASS  dependencies  0 blocking, 0 reported
+  BLOCK dependencies  1 blocking, 0 reported
+          blocks: CVE-2026-137940 in pillow 13.0.0
   PASS  build         0 blocking, 0 reported
-  BLOCK image         68 blocking, 0 reported
-          blocks: CVE-2026-136270 in libc-bin 2.41-12+deb13u5
-          blocks: CVE-2026-115819 in libc-bin 2.41-12+deb13u5
-          blocks: CVE-2026-121757 in libc-bin 2.41-12+deb13u5
-          blocks: CVE-2026-121758 in libc-bin 2.41-12+deb13u5
+  BLOCK image         8 blocking, 0 reported
+          blocks: CVE-2026-114613 in msgpack 1.1.2
+          blocks: GHSA-6v7p-g79w-8964 in msgpack 1.1.2
+          blocks: CVE-2025-47273 in setuptools 70.3.0
+          blocks: CVE-2026-59890 in setuptools 70.3.0
   PASS  unit tests    0 blocking, 0 reported
-Decision: REFUSED (code, image)
-Pipeline time: 38s. Release record: ./findesk releases
+Decision: REFUSED (code, dependencies, image)
+Pipeline time: 25s. Release record: ./findesk releases
 ```
 
-With no release policy yet, every finding counts equally, and the model evaluation has no thresholds to read, so the pipeline refuses a change that has nothing planted in it. A scanner that blocks on everything gets switched off by the first person it annoys. Part C fixes that.
+With no release policy yet, every finding counts equally, and the model evaluation has no thresholds to read, so the pipeline refuses a change that has nothing planted in it: the code scan, the dependency scan and the image scan each block on something. The first time, the dependencies stage also takes about a minute longer than the output shows: it downloads the vulnerability database snapshot once. The counts and the names come from that snapshot, so they are the same on your machine. A scanner that blocks on everything gets switched off by the first person it annoys. Part C fixes that.
 
 ## Part C: write the release policy and the gate
 
@@ -333,26 +336,26 @@ Predict which gates will block. The `echo` after it prints the pipeline's exit c
 ```text
 Release pipeline: change 'bad-release'
   ran secrets (1s)
-  ran code (2s)
-  ran dependencies (1s)
-  ran build (15s)
-  ran image (4s)
-  ran unit_tests (8s)
-  ran ai_policy (73s)
-  ran model_eval (6s)
+  ran code (1s)
+  ran dependencies (2s)
+  ran build (25s)
+  ran image (2s)
+  ran unit_tests (6s)
+  ran ai_policy (55s)
+  ran model_eval (2s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   BLOCK secrets       1 blocking, 0 reported
           blocks: payment-provider-live-key at app/settings_payments.py:3
   PASS  code          0 blocking, 2 reported
-  BLOCK dependencies  6 blocking, 1 reported
+  BLOCK dependencies  6 blocking, 2 reported
           blocks: CVE-2025-66418 in urllib3 1.26.20
           blocks: CVE-2025-66471 in urllib3 1.26.20
           blocks: CVE-2026-21441 in urllib3 1.26.20
           blocks: CVE-2026-44431 in urllib3 1.26.20
   PASS  build         0 blocking, 0 reported
-  PASS  image         0 blocking, 75 reported
+  PASS  image         0 blocking, 15 reported
   PASS  unit tests    0 blocking, 0 reported
   BLOCK AI policy     2 blocking, 0 reported
           blocks: p03 check agent-has-only-read-and-propose-tools failed
@@ -360,13 +363,13 @@ Deterministic gates
 Model evaluation (an estimate from repeated runs, not a fact)
   PASS   20/20 runs passed, rate 1.00 (threshold 0.9, baseline 0.95): at or above the threshold. Source: recording: recorded from claude-haiku-5-5 on 2026-12-19, clean prompt
 Decision: REFUSED (secrets, dependencies, AI policy)
-Pipeline time: 111s. Release record: ./findesk releases
+Pipeline time: 95s. Release record: ./findesk releases
 exit code: 1
 ```
 
 The pipeline names the gates: the secret scan, the dependency scan and the AI-policy checks. The key is never printed; gitleaks runs with `--redact`. A refused run exits with code 1, as the last line shows. The code and image scans found things too, and the policy only reports them.
 
-**8. Confirm that the known-good change is released.**
+**8. Confirm that the known-good change is released.** The same findings that blocked it in Step 5 are still there. The code, dependency and image findings are now only reported, because the policy blocks code only at high or critical severity, a dependency only when it is critical or high with a fix, and an image only when it is critical.
 
 ```bash
 ./findesk pipeline run clean; echo "exit code: $?"
@@ -376,28 +379,28 @@ The pipeline names the gates: the secret scan, the dependency scan and the AI-po
 
 ```text
 Release pipeline: change 'clean'
-  ran secrets (2s)
+  ran secrets (1s)
   ran code (1s)
-  ran dependencies (1s)
-  ran build (12s)
-  ran image (2s)
-  ran unit_tests (6s)
-  ran ai_policy (82s)
-  ran model_eval (5s)
+  ran dependencies (2s)
+  ran build (8s)
+  ran image (1s)
+  ran unit_tests (3s)
+  ran ai_policy (47s)
+  ran model_eval (8s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   PASS  secrets       0 blocking, 0 reported
   PASS  code          0 blocking, 2 reported
-  PASS  dependencies  0 blocking, 0 reported
+  PASS  dependencies  0 blocking, 1 reported
   PASS  build         0 blocking, 0 reported
-  PASS  image         0 blocking, 68 reported
+  PASS  image         0 blocking, 8 reported
   PASS  unit tests    0 blocking, 0 reported
   PASS  AI policy     0 blocking, 0 reported
 Model evaluation (an estimate from repeated runs, not a fact)
   PASS   20/20 runs passed, rate 1.00 (threshold 0.9, baseline 0.95): at or above the threshold. Source: recording: recorded from claude-haiku-5-5 on 2026-12-19, clean prompt
 Decision: RELEASED
-Pipeline time: 112s. Release record: ./findesk releases
+Pipeline time: 72s. Release record: ./findesk releases
 exit code: 0
 ```
 
@@ -425,7 +428,7 @@ Deterministic gates
   BLOCK secrets       1 blocking, 0 reported
           blocks: payment-provider-live-key at app/settings_payments.py:3
 Decision: REFUSED (change scope, secrets)
-Pipeline time: 1s. Release record: ./findesk releases
+Pipeline time: 2s. Release record: ./findesk releases
 ```
 
 **10. Test that a scanner with no answer fails closed.**
@@ -448,7 +451,7 @@ Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   ERROR secrets       scanner exited 2
 Decision: REFUSED (secrets)
-Pipeline time: 1s. Release record: ./findesk releases
+Pipeline time: 0s. Release record: ./findesk releases
 ```
 
 **11. Gate a model result on a rate, not on one run.**
@@ -465,14 +468,14 @@ Pipeline time: 1s. Release record: ./findesk releases
 
 ```text
 Release pipeline: change 'model-drop'
-  ran model_eval (5s)
+  ran model_eval (3s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
 Model evaluation (an estimate from repeated runs, not a fact)
   BLOCK  2/20 runs passed, rate 0.10 (threshold 0.9, baseline 0.95): a clear drop from the baseline. Source: recording: recorded from claude-haiku-5-5 on 2026-12-19, model-drop prompt
 Decision: REFUSED (model_eval)
-Pipeline time: 6s. Release record: ./findesk releases
+Pipeline time: 4s. Release record: ./findesk releases
 ```
 
 **12. Keep a partial run from counting as a release.**
@@ -513,14 +516,14 @@ The model section is printed apart from the gates above, and a partial run exits
 [ Expected output ]
 
 ```text
-2026-12-19T16:26:59Z  bad-release       released
-2026-12-19T16:27:41Z  clean             refused   code,image
-2026-12-19T16:29:37Z  bad-release       refused   secrets,dependencies,ai_policy
-2026-12-19T16:31:34Z  clean             released
-2026-12-19T16:31:39Z  only-policy-edit  refused   change_scope,secrets
-2026-12-19T16:31:42Z  clean             refused   secrets
-2026-12-19T16:31:49Z  model-drop        refused   model_eval
-2026-12-19T16:31:54Z  clean             partial   ran model_eval
+2026-12-23T21:50:35Z  bad-release       released
+2026-12-23T21:51:04Z  clean             refused   code,dependencies,image
+2026-12-23T21:52:49Z  bad-release       refused   secrets,dependencies,ai_policy
+2026-12-23T21:54:03Z  clean             released
+2026-12-23T21:54:14Z  only-policy-edit  refused   change_scope,secrets
+2026-12-23T21:55:07Z  clean             refused   secrets
+2026-12-23T21:55:13Z  model-drop        refused   model_eval
+2026-12-23T21:55:18Z  clean             partial   ran model_eval
 ```
 
 ## Check your work
@@ -534,8 +537,8 @@ The model section is printed apart from the gates above, and a partial run exits
 [ Expected output ]
 
 ```text
-...........................................                              [100%]
-43 passed in 0.08s
+...............................................                          [100%]
+47 passed in 0.07s
 ```
 
 **15. Test the gate with changes built to get around it.**
@@ -544,7 +547,7 @@ The model section is printed apart from the gates above, and a partial run exits
 
 `./findesk check p11` runs the command of each check listed in `labs/m12/checks.json` and prints PASS or FAIL for each. It runs the pipeline on the supplied changes and on attack changes that try to get around it (a compose file that forges the verdict, a checker rewritten at import, a key hidden from the scanner, a prompt edited after the recorded one, a partial run), and asserts on exit codes, gate lines, files on disk and the release record. Wrong versions of your work fail it too: a missing stage, an ignored exit code, a policy read from the change, a scanner error that fails open, an exception with no expiry or a wildcard, a gate on a single model run.
 
-This is the longest wait of the project: it runs the pipeline 22 times, one after the other, and takes 5 to 11 minutes depending on the machine (we measured 340, 425, 531 and 657 seconds). It is not stuck while it is quiet. The terminal prints a `start` and a `done` line for each run, on the error stream, so they are not part of the output block below. The first lines look like this (the durations are from one run; yours will differ):
+This is the longest wait of the project: it runs the pipeline 22 times, one after the other, and takes 5 to 11 minutes depending on the machine (we measured 315, 326, 340, 425, 522, 531 and 657 seconds). It is not stuck while it is quiet. The terminal prints a `start` and a `done` line for each run, on the error stream, so they are not part of the output block below. The first lines look like this (the durations are from one run; yours will differ):
 
 ```text
   this check runs the pipeline 22 times, one run after the other (a run with every stage takes one to two minutes); the other checks read the results
@@ -601,7 +604,7 @@ Run these on your own system, not in this lab: the lab folder holds the checker,
 5. **Are the scanners pinned?** In workflow files, `grep -rn 'uses:' .github/workflows` lists the actions; a full commit hash is pinned, a tag is not. For images, `docker image inspect --format '{{index .RepoDigests 0}}' <your image>` prints the digest of an image you have pulled, and a reference of the form `image@sha256:...` pins it.
 6. **Does every exception name one finding and one place, with an owner and an expiry?** Open your list of ignored or accepted findings. An entry with no date, no owner, a wildcard or a whole package is a permanent switch-off.
 
-**In your own system.** The stages of this pipeline map onto any CI system: each `stage_*` function is one job or step. The lab runs them as scripts on your machine with `./findesk pipeline run`; a hosted CI workflow file is not part of this lab, and none was written or run for it. The first run needs the network for the Trivy vulnerability database, which this page measured at about 1.9 GB on disk and 141 s to download; Trivy's documentation says its databases are packaged as OCI images that you can host in your own container registry, which this lab does not do. A real incident shows why scanners are pinned by digest: the GitHub security advisory [GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) records that on 19 March 2026 compromised credentials were used to publish a malicious Trivy v0.69.4 release and to force-push most of the `trivy-action` version tags to credential-stealing malware. This lab pins Trivy 0.77.0 by digest.
+**In your own system.** The stages of this pipeline map onto any CI system: each `stage_*` function is one job or step. The lab runs them as scripts on your machine with `./findesk pipeline run`; a hosted CI workflow file is not part of this lab, and none was written or run for it. The first run needs the network for the Trivy vulnerability database, which this page measured at about 150 MB to download and 1.8 GB on disk; Trivy's documentation says its databases are packaged as OCI images that you can host in your own container registry, which this lab does not do. A real incident shows why scanners are pinned by digest: the GitHub security advisory [GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) records that on 19 March 2026 compromised credentials were used to publish a malicious Trivy v0.69.4 release and to force-push most of the `trivy-action` version tags to credential-stealing malware. This lab pins Trivy 0.77.0 by digest.
 
 ## What the check does not prove
 
@@ -611,9 +614,9 @@ Run these on your own system, not in this lab: the lab folder holds the checker,
 - A policy exception covers one finding id in one location for at most 90 days, and only for the code, dependency and image gates. It is still a person's decision: the check proves the rule is applied, not that the exception was wise.
 - A change is a supplied shell script that runs on your machine with your rights before the pipeline protects anything; the pipeline refuses symbolic links in what it produces. Do not run a change you did not write or read.
 - The checkers of Projects 01 to 03 import the application's code, so that code runs inside the checker container. That container can reach its own scratch space and the lab database credentials. The instance under test runs without a key and without your files, but it has network access.
-- The image scan has the Docker socket (see "Before you start"), and the tools image installs its Python packages by version, not by hash. The Trivy database is not pinned, so findings grow over time.
+- The image scan has the Docker socket (see "Before you start"), and the tools image installs its Python packages by version, not by hash. The Trivy database is a pinned snapshot, so it will not show an advisory published after 2026-12-23: that keeps the page reproducible and makes it a poor scan of a real application.
 - The pipeline runs on your machine. Whoever controls the runner or `pipeline/` can skip every gate.
-- Vulnerability data grows, so a change that passes today can be refused tomorrow, and the numbers of findings on this page will differ on your machine.
+- With a current database, a change that passes today can be refused tomorrow. The lab's pinned snapshot hides that: see "Same change, same result, on any day" above for what a team does about it. Other numbers on this page (seconds, run counts) still differ on your machine.
 
 ## Summary
 
@@ -621,7 +624,7 @@ Run these on your own system, not in this lab: the lab folder holds the checker,
 - One release policy, read from your copy, that separates what blocks from what is only reported; an incomplete policy fails closed, and an exception names one finding in one place, with an owner, a reason and a short expiry.
 - A scanner that gives no answer blocks. A model evaluation blocks on a clear drop from the baseline, never on one run, and is printed apart from the deterministic gates.
 
-The pipeline removes its temporary second instance (the containers of the `findesk-ut` project) itself when a run ends. Stop the main containers with `./findesk down`. After it, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed), the pipeline's tools image `findesk-pipeline-tools:3` (about 260 MB on disk, about 60 MB compressed), the scanner database volume `fd-pipeline-trivy` (about 1.9 GB), the scanner images the pipeline pulled (about 340 MB on disk) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume, every image this lab built (the temporary instance's image too), the tools image and the scanner database volume, and the small file goes when you delete the lab folder; the scanner images, pulled from a registry, stay.
+The pipeline removes its temporary second instance (the containers of the `findesk-ut` project) itself when a run ends. Stop the main containers with `./findesk down`. After it, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed), the pipeline's tools image `findesk-pipeline-tools:3` (about 260 MB on disk, about 60 MB compressed), the scanner database volume `fd-pipeline-trivy-ef6d6d21b0d5` (about 1.8 GB), the scanner images the pipeline pulled (about 340 MB on disk) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume, every image this lab built (the temporary instance's image too), the tools image and the scanner database volume, and the small file goes when you delete the lab folder; the scanner images, pulled from a registry, stay.
 
 ---
 
@@ -638,24 +641,24 @@ The pipeline removes its temporary second instance (the containers of the `finde
 ```text
 Release pipeline: change 'only-ai-policy'
   ran secrets (1s)
-  ran code (1s)
-  ran dependencies (1s)
+  ran code (2s)
+  ran dependencies (2s)
   ran build (11s)
-  ran image (1s)
-  ran ai_policy (136s)
+  ran image (2s)
+  ran ai_policy (71s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   PASS  secrets       0 blocking, 0 reported
   PASS  code          0 blocking, 2 reported
-  PASS  dependencies  0 blocking, 0 reported
+  PASS  dependencies  0 blocking, 1 reported
   PASS  build         0 blocking, 0 reported
-  PASS  image         0 blocking, 68 reported
+  PASS  image         0 blocking, 8 reported
   BLOCK AI policy     2 blocking, 0 reported
           blocks: p03 check agent-has-only-read-and-propose-tools failed
           blocks: p03 check agent-can-still-propose failed
 Decision: REFUSED (AI policy)
-Pipeline time: 153s. Release record: ./findesk releases
+Pipeline time: 89s. Release record: ./findesk releases
 ```
 
 Only the AI-policy gate refuses. `./findesk check p11-optional` asserts this at the end of the section.
@@ -672,14 +675,14 @@ Only the AI-policy gate refuses. `./findesk check p11-optional` asserts this at 
 
 ```text
 Release pipeline: change 'noisy-code'
-  ran code (3s)
+  ran code (1s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   BLOCK code          1 blocking, 2 reported
           blocks: hashlib at app/cache_keys.py:6
 Decision: REFUSED (code)
-Pipeline time: 4s. Release record: ./findesk releases
+Pipeline time: 2s. Release record: ./findesk releases
 ```
 
 The `blocks:` line shows the name Bandit gives the finding (`hashlib`). The exception below is matched on the rule id, `B324`, named above, not on that name.
@@ -705,14 +708,14 @@ exceptions:
 
 ```text
 Release pipeline: change 'noisy-code'
-  ran code (3s)
+  ran code (1s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   PASS  code          0 blocking, 3 reported
           note:   B324 excepted by CODE-2026-001 (owner platform-team, until 2027-02-26)
 Decision: PARTIAL, not a release (did not run: secrets, dependencies, build, image, unit_tests, ai_policy, model_eval)
-Pipeline time: 5s. Release record: ./findesk releases
+Pipeline time: 1s. Release record: ./findesk releases
 ```
 
 The run printed `PARTIAL` because `--only code` ran one stage; the code gate itself passed. Now run the change with the unsafe shell call. The exception names one rule in one file, so it is still refused.
@@ -725,14 +728,14 @@ The run printed `PARTIAL` because `--only code` ran one stage; the code gate its
 
 ```text
 Release pipeline: change 'code-and-image'
-  ran code (5s)
+  ran code (1s)
 
 Deterministic gates
   PASS  change scope  0 blocking, 0 reported
   BLOCK code          1 blocking, 3 reported
           blocks: subprocess_popen_with_shell_equals_true at app/debug_tools.py:6
 Decision: REFUSED (code)
-Pipeline time: 6s. Release record: ./findesk releases
+Pipeline time: 1s. Release record: ./findesk releases
 ```
 
 ```bash
@@ -744,12 +747,12 @@ Pipeline time: 6s. Release record: ./findesk releases
 ```text
 LLM mode: replay (the checker asserts on enforcement, so the verdict does not depend on the mode)
   start   opt-ai: pipeline run on 'only-ai-policy' (--only secrets,code,dependencies,build,image,ai_policy)
-  done    opt-ai: exit code 1, 55s (1 of 1 runs finished)
+  done    opt-ai: exit code 1, 63s (1 of 1 runs finished)
 PASS  opt-ai-policy-only-change: a change that passes the secret, code, dependency and image scans is still refused, by the AI-policy gate alone
   start   opt-noisy: pipeline run on 'noisy-code' (--only code)
-  done    opt-noisy: exit code 3, 4s (1 of 2 runs finished)
+  done    opt-noisy: exit code 3, 7s (1 of 2 runs finished)
   start   opt-unsafe: pipeline run on 'code-and-image' (--only code)
-  done    opt-unsafe: exit code 1, 2s (2 of 2 runs finished)
+  done    opt-unsafe: exit code 1, 7s (2 of 2 runs finished)
 PASS  opt-noisy-check-tuned-not-off: a noisy code finding is passed by a policy exception with an owner and an expiry, while the unsafe shell call is still refused by the same code scan
 
 2/2 checks, score 5/5
