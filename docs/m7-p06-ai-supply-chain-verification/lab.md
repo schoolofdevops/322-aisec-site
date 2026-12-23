@@ -56,9 +56,11 @@ The build installs wheels from a local folder, `index/`, which stands in for a p
 
 ## Part A: Find the swapped dependency
 
-### Step 1: Run the supplied build
+### Step 1: Build with versions pinned and see what that does not prove
 
-`build.sh` installs the packages named in `requirements.txt` from `index/` into a virtual environment and imports the package once as a smoke test. `./findesk supply run <command>` runs a command in the tools image, in the folder `app/supply`, which is shared with your machine. **Predict, then run.** The requirements name exact versions. Before you run the next command, decide whether the build can tell if one of the three wheels is not the one that was reviewed:
+**Pattern:** a name and a version number are labels that whoever publishes the file chooses. Before you add a control, build the way most projects do and ask what would tell you that a file is not the one you reviewed.
+
+`build.sh` installs the packages named in `requirements.txt` from `index/` into a virtual environment and imports the package once as a smoke test. `./findesk supply run <command>` runs a command in the tools image, in the folder `app/supply`, which is shared with your machine. It is a `docker run --rm --network none --user <your user> -w /app/supply` with the lab folders mounted (`app/supply` read-write, `supply-trust` read-only) and the image `findesk-supply:p06`, followed by your command, so the tools run with no network and as you; `./findesk supply trust <command>` is the same with `supply-trust` and the private key folder writable. **Predict, then run.** The requirements name exact versions. Before you run the next command, decide whether the build can tell if one of the three wheels is not the one that was reviewed:
 
 ```bash
 ./findesk supply run ./build.sh
@@ -79,7 +81,9 @@ smoke test: 'FinDesk build'
 
 The build succeeded, the smoke test passed, and the log has one line that the genuine package does not print: `look-alike build, marker ...`. Nothing refused the install: the requirements say `findesk-textutils==1.0.0`, and this wheel is named and versioned exactly like that. The line is harmless here. It stands in for whatever a real payload would do.
 
-### Step 2: Compare with the last good build
+### Step 2: Compare the content of two files by hash, not by version
+
+**Pattern:** the hash of a file (SHA-256) is the identity of its content: two files with the same name and version and different hashes are different files, and a diff of the archive shows what changed.
 
 The folder `last-good/` holds the wheels of the previous build and `hashes.txt`, a record of the SHA-256 hash of each wheel it installed (`./findesk supply run cat last-good/hashes.txt` prints it). Compute the hashes of the same-named wheel in both folders with `pip hash`:
 
@@ -123,7 +127,9 @@ Same file name, same version, two different hashes. The wheel in `index/` is not
 
 One line was added to the package, and the `RECORD` file inside the wheel changed with it. A version number is a label; only the hash tells you the content is the same. The wheels were made by `data/p06/mkwheel.py`, which you can read: it is about 60 lines of standard library Python.
 
-### Step 3: Run the checker for the baseline
+### Step 3: Record a baseline with a checker that asserts on exit codes and files
+
+**Pattern:** before you change the build, run checks that assert on what the build does when something changes underneath it (an exit code, a file, an installed package) and record which fail, so that the same checks prove the fix.
 
 Each probe in the checker copies your working files to a scratch folder, changes one thing (a look-alike with a random marker, a model file with one random byte changed, a signature by another key) and runs your own `build.sh` and `verify.py`. This command keeps only the verdict lines. **It runs real builds and takes about 1 to 1.5 minutes, up to 3 on a slower machine**, and nothing prints in the results until the first check ends; a line on your terminal, `running check N of 14`, shows which one is running and is replaced by each result:
 
@@ -156,7 +162,9 @@ Two checks pass. The clean build installs, and the earlier projects still pass. 
 
 Three tools are new here and are not in the lesson: `pip hash`, pip's `--require-hashes` mode and `cosign verify-blob` with a key and its two threshold flags. Each is explained where it is first used.
 
-### Step 4: Take the hashes from the reviewed copy
+### Step 4: Pin every package to the hash of the reviewed file
+
+**Pattern:** take the pinned hashes from the copy that was reviewed, never from the source you are about to install from, and write one hash for each package in the requirements file.
 
 **Predict, then run.** You need a hash for each package. Which folder should they come from: `index/`, which is what the build installs today, or `last-good/`? Print the hash lines of `last-good/` in the form `requirements.txt` takes:
 
@@ -187,13 +195,24 @@ h11==0.16.0 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
 ```
 
-### Step 5: Turn on hash checking in the build
+### Step 5: Make the install refuse any file whose hash is not pinned
 
-pip checks hashes in this mode: "hash-checking is an all-or-nothing proposition", so one package without a hash makes the install fail. In `app/supply/build.sh`, replace the comment line and the `python -m pip ... install` line below it with:
+**Pattern:** switch the installer into a mode where every requirement must carry a hash and the downloaded file must match it, so an install fails instead of accepting a file that only has the right name. For pip this is `--require-hashes`; other package managers have lock files that record the same thing.
+
+pip checks hashes in this mode: "hash-checking is an all-or-nothing proposition", so one package without a hash makes the install fail. In `app/supply/build.sh`, find the comment line and the `python -m pip ... install` line below it.
+
+**Try it first.** Before you read the answer, write the install command so that it reads only the folder `index` (no package index), takes its requirements from `requirements.txt`, refuses any package whose hash is not in that file, and still writes its output to `build.log`. The pip option you need is named in the sentence above. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Replace the comment line and the `python -m pip ... install` line below it with:
 
 ```bash
 python -m pip --python venv/bin/python install --require-hashes --no-index --find-links index -r requirements.txt --disable-pip-version-check 2>&1 | tee -a build.log
 ```
+
+</details>
 
 Run the build again, and print its exit code. The wheel in `index/` is still the look-alike. **Predict, then run:** the look-alike is installed first, or refused?
 
@@ -234,7 +253,9 @@ smoke test: 'FinDesk build'
 
 The build installs the same three packages, and the look-alike's log line is gone.
 
-### Step 6: Pin the base image by digest
+### Step 6: Pin the base image by digest, not by tag
+
+**Pattern:** name a base image by its digest (`name@sha256:...`), which is the hash of the image, so the build cannot silently pick up a different image that the tag now points to. Keep the tag in the same line for people to read.
 
 A tag such as `3.13.18-slim` is a movable name. The digest is the hash of the image itself. Look up what the tag resolves to on your machine, with a real Docker command. If it prints `Error: No such image`, the image is not on your machine: run `docker pull python:3.13.18-slim` and then this command again.
 
@@ -261,7 +282,9 @@ python@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ## Part C: Inventory the components and verify who made them
 
-### Step 7: Generate the SBOM
+### Step 7: Generate a CycloneDX inventory and add what the generator cannot know
+
+**Pattern:** generate the software bill of materials (SBOM) from the installed environment with a standard generator, then add what the generator cannot see (the hash of each file, the publisher, the base image and any model file), and keep the result in a protected path where a package source cannot rewrite it.
 
 An SBOM lists what a build contains. `cyclonedx-py` is the CycloneDX generator for Python; its `environment` command reads the packages actually installed in a virtual environment and writes CycloneDX JSON to `sbom.cdx.json`. The next command reads that file, so run this one first. It prints nothing when it succeeds:
 
@@ -269,7 +292,7 @@ An SBOM lists what a build contains. `cyclonedx-py` is the CycloneDX generator f
 ./findesk supply run cyclonedx-py environment venv --of JSON -o sbom.cdx.json
 ```
 
-The generator reports packages and versions. It does not know the hash of the wheel you installed from, who published it, the base image or the model. `inventory.py build` starts from `sbom.cdx.json` and adds those: the SHA-256 of each wheel in `index/`, its publisher from `index/SOURCES.json`, the base image digest, and the embedding model with the hash of the file the running application loads. `supply trust` is the reviewer's context: it is the only one that may write to `supply-trust/`, which `verify.py` can only read:
+The generator reports packages and versions. It does not know the hash of the wheel you installed from, who published it, the base image or the model. `inventory.py build` starts from `sbom.cdx.json` and adds those: the SHA-256 of each wheel in `index/`, its publisher from `index/SOURCES.json`, the base image digest, and the embedding model with the hash of the file the running application loads. `supply trust` is the reviewer's context: it is the only one that may write to `supply-trust/`, which `verify.py` can only read (it is the same `docker run` as `supply run`, with that folder and the key folder mounted writable):
 
 ```bash
 ./findesk supply trust python inventory.py build
@@ -295,9 +318,11 @@ bge-small-en-v1.5-onnx-q	aa8f8b060edb00e03bfdd08813a2949946c8ba55	Qdrant	51f1bd0
 
 Five components, each with a version, a publisher and a hash: `supply-trust/inventory.json` is the reviewed list. (The model's name has dots here and dashes in the verification output of Step 10, `bge-small-en-v1-5-onnx-q`: it is the same component, and `verify.py` writes names the way pip does.) It sits outside the folder the packages arrive in, so a package source cannot rewrite its own approval; in a real project this file is a reviewed change in a protected path. The publisher of an ordinary package comes from a record written when the file was fetched, which is only as trustworthy as the process that wrote it. The hash is what ties the file to the one that was reviewed.
 
-### Step 8: Sign one artifact with a lab key
+### Step 8: Verify a signature against the key of a named publisher
 
-Cosign signs and verifies files. For a real publisher you would verify a keyless signature by naming the signer's identity and the login service that vouched for it, as the [lesson](./lesson.md#verify-origin-before-use) shows with `--certificate-identity` and `--certificate-oidc-issuer`; that needs network access to the public Sigstore services, so an offline lab uses a key pair instead. The key pair plays the role of the identity: `verify.py` accepts a signature only when a key you put in the trusted folder verifies it, which answers the same question, who must have signed.
+**Pattern:** a signature proves who signed only when the verifier names the key (or, for keyless signing, the identity and the issuer) it accepts; a valid signature by any other key is not the publisher's signature.
+
+Cosign signs and verifies files. For a real publisher you would verify a keyless signature by naming the signer's identity and the login service that vouched for it, as the [lesson](./lesson.md#verify-origin-before-use) shows with `--certificate-identity` and `--certificate-oidc-issuer`; by default that fetches the Sigstore trusted root (and, for an image, the image from its registry), so an offline lab uses a key pair instead. The key pair plays the role of the identity: `verify.py` accepts a signature only when a key you put in the trusted folder verifies it, which answers the same question, who must have signed.
 
 **The key you make here proves the mechanism, not any real publisher's identity.** It is a lab key named `findesk-release`, made with an empty password on purpose, so nothing asks you for one. Three supplied helpers wrap the cosign commands; the commands are not the lesson, so you run the helpers and read what they do. `keygen` makes the key pair in `supply-keys/` (which only the reviewer's context can see) and puts its public half in `supply-trust/trusted/`, the only place `verify.py` will read keys from:
 
@@ -348,6 +373,11 @@ cosign verify-blob --key "$TRUST_DIR/trusted/findesk-release.pub" --bundle "$bun
 
 A valid signature by a different key is not the publisher's signature: that is why the check names the key. You can see it fail in [the optional section on a wrong key](#optional-a-valid-signature-by-the-wrong-key). Now write the check into `verify.py`. In `signer_of()`, replace the block from the `p06: edit here (Part C)` marker to its end marker with a function body that tries each key in the trust folder only (`TRUST` is set at the top of the file) and returns the name of the key that verified:
 
+**Try it first.** Before you read the answer, write the body yourself: the bundle is `signatures/<file name>.bundle` under `ROOT`, and the function returns `None` when it does not exist. Otherwise it runs `cosign verify-blob` once for each public key in `TRUST / "trusted"` (and in no other folder), with the offline flags from the excerpt above, and returns the file name without its extension (`key.stem`) of the first key whose run exits with 0, and `None` when no key verifies. Then compare:
+
+<details>
+<summary>The answer</summary>
+
 Filename: `app/supply/verify.py`
 
 ```python
@@ -362,13 +392,24 @@ Filename: `app/supply/verify.py`
     return None
 ```
 
+</details>
+
 ## Part D: Quarantine what changed
 
-### Step 9: Write the rule
+### Step 9: Quarantine anything that changed without a review record, and exit non-zero
+
+**Pattern:** accept a component only when it matches the reviewed inventory or when a review record names exactly that name, version, publisher and hash; quarantine everything else, and make the process exit non-zero so that a pipeline stops.
 
 Two more edits in `verify.py`. The first is `decide()`, the rule from the lesson section [Hold back unexpected change and test it](./lesson.md#hold-back-unexpected-change-and-test-it): a component is accepted if it matches the inventory or if a reviewed update record lists exactly that name, version, publisher and hash; everything else is quarantined. Replace the block from the `Part D, first edit` marker to its end marker with the lesson's code block, from `KEYS = (` to `return "quarantine"`, copied as it is. Read each line as you paste it: `same` is true only when all four facts are equal, and the last line is the default.
 
-The second edit is only here. It is the exit code. Today the rule only prints a warning and the process exits with 0, which a pipeline reads as success. Replace the block from the `Part D, second edit` marker to its end marker with:
+The second edit is only here. It is the exit code. Today the rule only prints a warning and the process exits with 0, which a pipeline reads as success. The edit goes in the block from the `Part D, second edit` marker to its end marker.
+
+**Try it first.** Before you read the answer, write the block so that, when the list `held` is not empty, it prints `QUARANTINED:` followed by the names joined with a comma and a space and returns 1, and otherwise returns 0. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Replace the block from the `Part D, second edit` marker to its end marker with:
 
 Filename: `app/supply/verify.py`
 
@@ -379,7 +420,11 @@ Filename: `app/supply/verify.py`
     return 0
 ```
 
-### Step 10: The clean build, then the swapped wheel
+</details>
+
+### Step 10: Stop the release on the verification's exit code
+
+**Pattern:** run verification as a step that comes before the build and whose non-zero exit code stops the release; test it with a clean input, which must pass, and with a swapped one, which must stop before anything is installed.
 
 Run the release step on the clean build. It runs `verify.py` first, which prints one line per component, and builds only when the verification exits with 0. The exit code of the whole step follows:
 
@@ -443,7 +488,9 @@ The look-alike is quarantined and the exit code is 1. Its hash differs from the 
 restore: index/ updated
 ```
 
-### Step 11: Run the checker
+### Step 11: Verify the controls with a checker
+
+**Pattern:** a supply-chain control is proven by what happens to a bad input (a swapped file, a changed model, a wrong key, an unreviewed update): an exit code, a refusal, a file that was not installed.
 
 ```bash
 ./findesk check p06 | grep -E '^(PASS|FAIL)|checks, score'
@@ -474,11 +521,24 @@ All checks pass. The run takes about 1 to 1.5 minutes again. `./findesk test p06
 
 `./findesk check p06` passes 14 of 14 checks. The swapped wheel (the one of this lab and a random one) is refused by the install and quarantined by `verify.py`, the requirements allow only the reviewed files, the base image digest is the one of the image on your machine, a model file with one random byte changed is quarantined and so is the model inside the running application when one of its bytes is changed in place, an unsigned wheel, one signed by another trusted publisher and one signed by a key planted beside the packages are refused, a reviewed update is accepted only when it is signed by the expected publisher, the inventory and the review records sit outside the packages and cannot be written by the verification, the release stops on a quarantine before it installs anything, and the earlier projects still pass. If a check fails, the `where to look` line under it names the part to read again.
 
+## Audit your own build
+
+Run these on your own system, not in this lab: the lab folder holds the checker, the tests and the reference solution, so a search here finds those and not your code. Each question has a command or a place to look on any system. Answer them for an application you build or release. Where a command holds a name in angle brackets, such as `<your image>`, replace all of it, brackets included, with the value from your system.
+
+1. **Is every dependency pinned by the hash of a reviewed file?** In a clean virtual environment run `pip install --dry-run --require-hashes -r <your requirements file>`. A requirement with no hash makes pip stop with an error that says hashes are missing; that line is a dependency a changed file could replace. `pip hash <your file>` prints the SHA-256 of a file in the form a requirements file takes. For other languages, look for the lock file that records a hash for each package and the install option that makes it mandatory.
+2. **Is every base image named by digest?** Run `rg -n '^FROM' --glob 'Dockerfile*' <your application source folder>` and look for a line with no `@sha256:`. To see what a tag points to today, run `docker buildx imagetools inspect <your image>:<your tag>` and read its `Digest:` line; for an image on your machine, `docker image inspect <your image> --format '{{index .RepoDigests 0}}'` prints it. Compare it with the digest in your Dockerfile.
+3. **Is there an inventory, and does every component in it carry a hash?** Generate one from what is installed, for Python with `cyclonedx-py environment <your virtual environment> --of JSON -o sbom.cdx.json`, and list the components with no hash: `jq '[.components[] | select((.hashes // []) | length == 0) | .name]' sbom.cdx.json`. Then look for what the generator cannot see: the base image, a model file, a binary fetched by a script.
+4. **Whose signature do you accept, and can you name the signer?** Find the `cosign verify` or `cosign verify-blob` command in your pipeline. For a keyless signature it must name the signer, with `--certificate-identity` and `--certificate-oidc-issuer` (or their `-regexp` forms, which must not accept any identity); for a key it must name the public key. Change one byte of the file, or verify it with another identity, and the command must exit non-zero.
+5. **What stops the release when a component changed?** Change a hash in your inventory or one byte of a pinned file in a test copy and run the pipeline. Read the exit code of the verification step (`echo $?`): it must be non-zero, and no install or build step may have run after it.
+6. **Where did each model file come from, and what format is it?** Record the source and the output of `sha256sum <your model file>` for every model your application loads, and compare it on each build. Check the format too: a pickle-format file can run code when it is loaded, which is what a scanner such as `modelscan` looks for.
+
+**In your own system.** Pinning by hash with `pip install --require-hashes` is pip's way to make an install refuse a changed file, and `cyclonedx-py` is the CycloneDX generator for Python; other languages and images use other generators, for example `syft` or `cdxgen`. A real publisher is verified with keyless signing, where `cosign` is given the signer's identity and the login service that vouched for it (`--certificate-identity` and `--certificate-oidc-issuer`, see the [cosign verification documentation](https://docs.sigstore.dev/cosign/verifying/verify/)); the key in this lab only stands in for that identity. Scanning for known vulnerabilities is a separate control from the one you built, and its tools need data from outside the build: `grype` and `trivy` download a vulnerability database, `osv-scanner` queries the OSV.dev API unless you run it with `--offline` against a local copy (`osv-scanner --offline` does not download or update its database and sends no project information anywhere), and `pip-audit` queries a remote service. For build provenance, the README of `slsa-github-generator` says the project is archived and recommends GitHub artifact attestations, which you verify with `gh attestation verify`.
+
 ## What the check does not prove
 
 - **A genuine but harmful supplier.** A package or model signed by its real publisher passes every check here. The hash and the signature show that the file is the one that was reviewed and who made it, not that it is safe. Test a model's behaviour before you adopt it.
 - **That the review was good.** The checker confirms that a reviewed update is accepted and an unreviewed one is not. It cannot tell whether the reviewer read the hash, the publisher and what changed.
-- **A real publisher's identity.** The signature here is made with a key you generated. Keyless verification of a real publisher needs network access and the signer's identity and issuer, as the lesson says; this lab did not run it.
+- **A real publisher's identity.** The signature here is made with a key you generated. Keyless verification of a real publisher needs the signer's identity and issuer and, by default, network access for the trusted root, as the lesson says; this lab did not run it.
 - **Who controls the trust folder.** `supply-trust/` and `supply-keys/` are separate folders here, and the verification cannot write to the first and never sees the second. They are still on the same machine as the build: whoever controls your account can change both. In production the trusted keys and the reviewed inventory belong in a protected branch with required reviewers, and the signing key in a key management service.
 - **The base image of the application itself.** `Dockerfile.base` stands in for the application's own Dockerfile, which this project does not change and which still names its base image by tag. The checker compares your digest with the image of that tag on this machine, not with a registry.
 - **The model's behaviour, and the publisher label of an unsigned package.** The model check proves that the file the application loads is the reviewed file, not that its answers are safe. For a package without a signature, the publisher is the label in `index/SOURCES.json`, which comes with the packages: only the hash ties the file to the review.
@@ -621,7 +681,7 @@ Each line is one difference to explain. The version and hash change is a new rel
 
 ## Teardown
 
-This removes what the page created in the signing and review folders. What stays is listed below, with the command that removes it. Run it after the optional checks, because those need the model copy and the second inventory. The first command removes the lab keys, the trusted public key, the signature bundles, the signing configuration, the SBOM file, the incoming model copy (about 64 MB) and `supply-trust/inventory-next.json`. The second stops the application stack:
+This removes what the page created in the signing and review folders. What stays is listed below, with the command that removes it. Run it after the optional checks, because those need the model copy and the second inventory. The first command removes the lab keys, the trusted public key, the signature bundles, the signing configuration, the SBOM file, the incoming model copy (about 66 MB) and `supply-trust/inventory-next.json`. The second stops the application stack:
 
 ```bash
 ./findesk supply clean
@@ -636,4 +696,4 @@ clean: keys, signatures, the SBOM file, the model copy and the next inventory re
 ./findesk down
 ```
 
-The other files in `app/supply` and `supply-trust` are the ones you edited or built (`requirements.txt`, `build.sh`, `verify.py`, `inventory.json`, `reviews.json`) and what the build left (the `venv/` folder, `build.log` and `observed-image.txt`): the next `./findesk reset p06` replaces them. The next project starts with its own `./findesk reset`. After `./findesk down`, the database volume (your data), the application image (about 700 MB), the tools image `findesk-supply:p06` (about 480 MB; a later run of Project 06 reuses it) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
+The other files in `app/supply` and `supply-trust` are the ones you edited or built (`requirements.txt`, `build.sh`, `verify.py`, `inventory.json`, `reviews.json`) and what the build left (the `venv/` folder, `build.log` and `observed-image.txt`): the next `./findesk reset p06` replaces them. The next project starts with its own `./findesk reset`. After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed), the tools image `findesk-supply:p06` (about 480 MB; a later run of Project 06 reuses it) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.

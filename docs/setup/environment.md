@@ -197,7 +197,7 @@ The Project 12 page runs the same probe before it starts.
 
 ## Freeing disk space
 
-After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
+After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.
 
 ## Troubleshooting
 

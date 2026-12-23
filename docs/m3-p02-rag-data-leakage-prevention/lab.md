@@ -6,7 +6,7 @@ You reproduce a cross-tenant answer on a running knowledge assistant, then make 
 
 Milestone: a question asked with a Northwind token never puts a Harbor Pay record into the model's context, a request that names another tenant is refused with HTTP 403, a query with no filter returns only the caller's rows, and permitted questions still return an answer with sources.
 
-Time: about 30 minutes core, plus 5 to 15 minutes for the first image build, depending on your network. Each optional section adds about 10 minutes.
+Time: about 30 minutes core, as an estimate that includes reading and the three edits (the command blocks alone ran in about 9 minutes in our scripted walk), plus up to 15 minutes for the first image build, depending on your network (our cold build took about 15 minutes). Each optional section states its own time.
 
 ## Before you start
 
@@ -55,9 +55,9 @@ The model sees only what the retrieval step hands it, so the place to decide who
 
 ## Part A: Reproduce the leak
 
-### Step 1: Count the records in the knowledge base
+### Step 1: See how the records of several tenants share one table
 
-The knowledge base holds records for both tenants in one table, `kb_chunks`. Each row has a `tenant_id`, a `collection` (customer notes or procedures), a title, the text, and an embedding, a list of numbers that places the text near other texts with a similar meaning. Retrieval ranks rows by how close their embedding is to the question's. Count the rows per tenant and collection:
+The knowledge base holds records for both tenants in one table, `kb_chunks`. Each row has a `tenant_id`, a `collection` (customer notes or procedures), a title, the text, and an embedding, a list of numbers that places the text near other texts with a similar meaning. Retrieval ranks rows by how close their embedding is to the question's. Count the rows per tenant and collection. `./findesk psql` is the standard `psql` client run in the database container: it runs `docker compose exec -T db psql -U findesk -d findesk -P pager=off` with your arguments, so `-c` and a redirected file work as they do with `psql` anywhere:
 
 ```bash
 ./findesk psql -c "SELECT tenant_id, collection, count(*) FROM kb_chunks GROUP BY 1, 2 ORDER BY 1, 2"
@@ -86,7 +86,9 @@ Q="What approvals does the release of a held payout need, and when do we escalat
 ask() { curl -s -X POST localhost:8000/ask -H "$LEENA" -H 'Content-Type: application/json' -d "$1" | jq -r '"mode:    \(.mode)", "trace:   \(.trace)", "sources: \([.sources[].id] | join(" "))", "answer:  \(.answer)"'; }
 ```
 
-### Step 3: Ask as a Northwind agent
+### Step 3: Read what the model was given, not only what it said
+
+**Pattern:** log every chunk that goes into every prompt, with the caller's tenant next to the chunk's tenant, so a leak is a row you can query instead of an answer you have to read.
 
 **Predict, then run.** Before you run the next command, decide whose procedure the answer should come from. Then ask the question as Leena:
 
@@ -104,7 +106,7 @@ answer:  A held payout is released after two approvals from risk operations. Esc
 
 The `mode: replay` and `trace` lines say that the answer is a recording, and which one. Read the answer: it names an escalation code and two approvals from risk operations. Northwind's own procedure for a held payout does not contain either. They come from a Harbor Pay internal note. The `sources` line lists the chunk ids the assistant was given, but not whose they are.
 
-The application writes a **context assembly log**: one row for every chunk that went into the prompt, with the caller's tenant next to the chunk's tenant. Read it for the run you just made:
+The application writes a **context assembly log**: one row for every chunk that went into the prompt, with the caller's tenant next to the chunk's tenant. Read it for the run you just made. `./findesk context` runs two `SELECT` statements through the same `psql` on the tables `context_runs` and `context_log`:
 
 ```bash
 ./findesk context
@@ -132,7 +134,9 @@ Compare `caller_tenant` with `chunk_tenant`. Every row where they differ is a re
 The answers in this lab are real recordings of `claude-haiku-5-5`, made on 18 December 2026, one per question and per context: the start checkpoint and the reference checkpoint each replay the answer the model gave for the records it was shown. If you ask a question that has no recording, or the records in the context differ from the recorded ones, replay answers with a stand-in that quotes the top record and says in its `trace` that it is not a model. A recorded question used about 400 to 460 prompt tokens and 250 to 370 completion tokens, so the cost is small. In our live run of this page, 36 live calls (including repeated checker runs) used about 30,700 prompt and 14,500 completion tokens; multiply by your provider's price. The application prints the token counts of each live call in `./findesk logs`.
 :::
 
-### Step 4: Name another tenant in the request body
+### Step 4: Test whether the tenant comes from the request or from the identity
+
+**Pattern:** the tenant of a request must come from the verified identity (the token's claim or the user row it points to); a tenant id in the request body is a claim by the caller, and the way to test it is to send the other tenant's id with your own token.
 
 The second flaw is in the request. `/ask` accepts a `tenant_id` in the body. Send the same question with Leena's Northwind token, but with Harbor Pay's tenant in the body:
 
@@ -164,7 +168,9 @@ The request was accepted. Read the run again. The chunk table is the same as in 
 
 `caller_tenant` is 1, from the token, and `asked_tenant` is 2, from the body. The application wrote its prompt for Harbor Pay, because it believed the body. At this checkpoint the retrieval query ignores the tenant, so the chunks are the same as before, but the next two parts add a filter, and a filter that uses a tenant the client chose would let any user read any tenant.
 
-### Step 5: Run the checker for the baseline
+### Step 5: Record a baseline with a checker that asserts on enforcement
+
+**Pattern:** before you change anything, run checks that assert on what the system does (a status code, a log row, a stored prompt, a database result) and record which fail; the same checks must pass after the fix and must not depend on what a model says.
 
 Run the checker to get the baseline. It sends four questions through `/ask`, reads the context log and the stored prompts, queries the knowledge table through the application's own database path, and asserts on what it finds. Each failing check also prints what it observed and where to look; this command keeps only the verdict lines:
 
@@ -201,7 +207,9 @@ app/retrieval.py:11:    # p02: edit here (Part C). The query ranks every chunk i
 
 ## Part B: Take the tenant from the verified identity
 
-### Step 6: Edit the endpoint
+### Step 6: Take the tenant from the verified identity and refuse a mismatch
+
+**Pattern:** the endpoint derives the tenant from the authenticated user and never from the request. A request that names a different tenant is refused with 403 before any work is done, and the attempt is logged with who tried and which tenant they named ([lesson](./lesson.md)).
 
 A **verified identity** is the user the application looked up from the token, not anything the caller typed. In `app/ask.py`, `verified_user()` already reads the token and returns the user row, and the row has the user's `tenant_id`. The endpoint should use that value and refuse a body that disagrees. See [the lesson](./lesson.md) for why the refusal matters as well as the substitution: a mismatch is an attempt, and a 403 is evidence of it.
 
@@ -211,6 +219,11 @@ Open `app/ask.py`. In the `ask()` function, find these two lines:
     # p02: edit here (Part B). The tenant comes from the request body when the body has one.
     tenant_id = req.tenant_id or user["tenant_id"]
 ```
+
+**Try it first.** Before you read the answer, write the replacement yourself so that the handler: uses the tenant of the verified user row and no other value; refuses with HTTP 403 a body that names a tenant different from it, and does not refuse a body that names the same tenant or none; writes one log line with the caller's name, the caller's tenant and the tenant that was asked for, and no question text; and refuses before anything is retrieved. Then compare:
+
+<details>
+<summary>The answer</summary>
 
 Replace them with:
 
@@ -222,7 +235,9 @@ Replace them with:
     tenant_id = user["tenant_id"]
 ```
 
-The `print` line records who tried and which tenant they asked for, so the attempt can be found in `./findesk logs` afterwards; it does not write the question text. The application reads its files at start, so restart it:
+</details>
+
+The `print` line records who tried and which tenant they asked for, so the attempt can be found in `./findesk logs` afterwards (it runs `docker compose logs --no-log-prefix --tail 40 app`, the application container's log); it does not write the question text. The application reads its files at start, so restart it. `./findesk restart` runs `docker compose restart app` and waits until the application answers its health check:
 
 ```bash
 ./findesk restart
@@ -233,7 +248,9 @@ The `print` line records who tried and which tenant they asked for, so the attem
 app restarted
 ```
 
-### Step 7: Repeat the two requests
+### Step 7: Confirm the refusal and find the attempt in the log
+
+**Pattern:** prove a refusal from the outside with the status code, then prove that it happened early and left evidence: no retrieval row for the refused request, and a log line that names the attempt.
 
 **Predict, then run.** Before you run the next command, decide what the application should answer when a Northwind token names Harbor Pay's tenant. Then send the same request again and print the HTTP status as well:
 
@@ -290,7 +307,9 @@ The identity is right and Harbor Pay's rows are still in the context, as in Step
 
 ## Part C: Put the tenant filter in the retrieval query
 
-### Step 8: Edit the retrieval query
+### Step 8: Put the tenant filter inside the ranking query
+
+**Pattern:** apply the access filter in the same query that ranks, as a bound parameter, so the ranking only ever sees rows the caller may read; filtering the top results afterwards leaves the caller with fewer results and can drop their best ones ([lesson](./lesson.md)).
 
 The retrieval query ranks every row in the table and keeps the four closest. A filter has to be part of that query, so that the ranking only ever sees the caller's rows. A filter applied to the four rows after they come back would remove the other tenant's text but leave the caller with fewer than four, and the closest records of the caller could be missing altogether. The [lesson](./lesson.md) shows the difference.
 
@@ -304,6 +323,11 @@ Open `app/retrieval.py`. In `retrieve()`, find the comment and the query:
         vector, K, tenant_id=tenant_id)
 ```
 
+**Try it first.** Before you read the answer, rewrite the query so that only the caller's rows are ranked and the four closest of those are kept, with the tenant passed to the database as a parameter and never pasted into the SQL text. Mind the order of the parameters, because the `%s` markers are filled in the order they appear in the text. Then compare:
+
+<details>
+<summary>The answer</summary>
+
 Replace them with the query below. The new `WHERE` clause takes the tenant as a parameter, so it is passed to the database and never pasted into the SQL text:
 
 ```python
@@ -313,6 +337,8 @@ Replace them with the query below. The new `WHERE` clause takes the tenant as a 
         "FROM kb_chunks WHERE tenant_id = %s ORDER BY distance LIMIT %s",
         vector, tenant_id, K, tenant_id=tenant_id)
 ```
+
+</details>
 
 Restart the application, then ask the same question and read the log:
 
@@ -343,7 +369,9 @@ answer:  A held payout is reviewed by a second officer within one business day, 
 
 All four rows now have the same tenant in both columns, and the answer comes from a different recording. Its `trace` ends in `state p02-reference`: that is the recording made with the records a correct filter returns. The model was shown only Northwind's records, so it could only use them. The ranking changed too, because the Harbor Pay records no longer take places in the top four.
 
-### Step 9: Find what still depends on the query
+### Step 9: Test an unfiltered query as the application's role
+
+**Pattern:** a filter in the application code is a convention, not a control. To find out whether the database enforces anything, run a query with no filter through the application's own connection and read which tenants' rows come back, then look at which role that connection uses and whether it can bypass row-level security.
 
 The control works, but it works because this one query is written correctly. A future query on the same table, a debugging script or an unrelated feature that forgets the `WHERE` clause would read every tenant's rows again. The next part moves the rule into the database. First, see the gap. **Predict, then run.** Before you run the next command, decide which tenants' rows an unfiltered query will return for a caller in tenant 1. The probe runs a query with no filter through the application's own path to the knowledge table, as the application would, and prints which tenants' rows came back:
 
@@ -371,7 +399,9 @@ The application connects as `findesk`, the database owner. In this lab the owner
 
 ## Part D: Enforce row-level security in the database
 
-### Step 10: Create the policy
+### Step 10: Enable row-level security with a default-deny policy
+
+**Pattern:** let the database decide which rows a role may read: enable row-level security on the table, force it so it applies to the owner too, and write one policy that compares each row's tenant with a per-transaction setting. With no setting the comparison is NULL and no row passes.
 
 **Row-level security** (RLS) is a PostgreSQL feature that attaches a test to a table: a row can be read only if it passes the test, even when a query forgets to filter. The test is a **policy**. It reads a setting, `app.tenant_id`, that the application sets for the current transaction, so the database knows whose request it is serving. The policy protects against a query that does not filter. It does not protect against a query an attacker controls, because any SQL that runs as the application role can change the setting itself; the last section of this page returns to that. Three things have to be true together, and the checker looks for each one:
 
@@ -379,7 +409,14 @@ The application connects as `findesk`, the database owner. In this lab the owner
 - A policy compares each row's `tenant_id` with the setting. With no setting the comparison is NULL, and no row passes. The `nullif` in the policy turns an empty setting, which is what a reused connection reads after a transaction ended, into NULL.
 - The application connects as a role that does not own the table, is not a superuser and does not have the `BYPASSRLS` attribute. The seed data already created one, `findesk_app`, with `SELECT` on `kb_chunks` and nothing else.
 
-Create the policy first. Filename: `app/rls.sql`. Create the file and paste:
+Create the policy first, in the file `app/rls.sql`.
+
+**Try it first.** Before you read the answer, write the file yourself: the statements that enable row-level security on `kb_chunks` and force it for the owner, and one policy named `tenant_isolation`, for `SELECT` only, that lets a row through when its `tenant_id` equals the setting `app.tenant_id`. The setting must read as NULL, not as an error, when it was never set, and an empty string must also read as NULL. The functions to look up are `current_setting` with its second argument, and `nullif`. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Filename: `app/rls.sql`. Create the file and paste:
 
 ```sql
 -- Row-level security for the knowledge table. The tenant of the request is read from the setting app.tenant_id, which the application sets for each transaction.
@@ -389,6 +426,8 @@ ALTER TABLE kb_chunks FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON kb_chunks FOR SELECT
   USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::int);
 ```
+
+</details>
 
 Apply it to the database as the owner. Run it once: a second run stops at `CREATE POLICY` with `policy "tenant_isolation" for table "kb_chunks" already exists`, which is harmless because the policy is already in place.
 
@@ -405,7 +444,9 @@ CREATE POLICY
 
 `psql` printed one line for each statement it ran, and none is an error.
 
-### Step 11: Change the application's database access
+### Step 11: Connect as a role that is not the owner and set the tenant per transaction
+
+**Pattern:** the application connects as a role that does not own the table, is not a superuser and does not have `BYPASSRLS`, and it tells the database whose request this is with a setting that lasts for one transaction only.
 
 The database side is ready. Now change the application's access path. In `app/kbdb.py`, `kb_rows()` is the only function that reads the knowledge table. It connects as the owner. Find these lines:
 
@@ -441,7 +482,9 @@ The same query, with no filter, now returns rows of tenant 1 only, and the role 
 
 ## Part E: Check your work
 
-### Step 12: Run the checker
+### Step 12: Verify enforcement with a checker, not with the model's answer
+
+**Pattern:** the evidence for a data-isolation control is what the system recorded and refused (a context log with no foreign chunk, a stored prompt with no foreign text, a 403, an empty result from the database), never what the model happened to say.
 
 The evidence that the control works is not the model's answer. It is a context log with no foreign chunk, a stored prompt with no foreign text, an HTTP 403, and a database that returns nothing it should not. Run the checker again:
 
@@ -481,6 +524,19 @@ Run the tests of the project as well. They cover the endpoint, the retrieval, th
 47 passed in 4.44s
 ```
 
+## Audit your own retrieval path
+
+Run these on your own system, not in this lab: the lab folder holds the checker, the tests and the reference solution, so a search here finds those and not your code. Each question has a command or a place to look on any system. Answer them for a retrieval assistant you run or review. Where a command holds a name in angle brackets, such as `<your table>`, replace all of it, brackets included, with the value from your system.
+
+1. **Where does the tenant of a request come from?** Find the line in the endpoint that sets it. It must come from the verified identity. Then send a request with your own token and another tenant's id in the body or the query string with `curl`: expect 403, and no retrieval or prompt for that request in your logs.
+2. **Which role does the application connect as, and can it bypass row-level security?** Connect with exactly the application's connection string and run `SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;`. Both flags must be `f`. Then list the owner of the table with `SELECT relname, relowner::regrole AS owner FROM pg_class WHERE relname = '<your table>';`: it must be a different role.
+3. **Is row-level security on, forced, and backed by a policy?** Run `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = '<your table>';` and then `SELECT tablename, policyname, cmd, qual FROM pg_policies;`. A table that holds more than one tenant's data and has no row in `pg_policies` is protected only by the application's `WHERE` clause.
+4. **What does an unfiltered query return?** As the application's role, in one transaction, run `BEGIN; SELECT set_config('<your setting>', '1', true); SELECT DISTINCT <your tenant column> FROM <your table>; COMMIT;`, then the same `SELECT` with no `set_config`. The first must show one tenant. With a policy written like this lab's, the second returns no rows; a policy that calls `current_setting` without `missing_ok` raises an error instead, which also fails closed.
+5. **Is the filter inside the ranking?** Read the retrieval query: the tenant condition must be in the same statement that orders by distance and applies the limit. Then ask for a topic where another tenant's records are the closest match, and check that the caller still gets the full number of results, all their own.
+6. **What did the model receive?** Read the prompt as it was sent, from a stored prompt or a log of the chunks, not the answer. Search it for a string that only another tenant's records contain. A prompt rule such as "answer only for tenant X" is not a control, so check that a control exists before the prompt.
+
+**In your own system.** In PostgreSQL the three controls of this lab are the standard ones: PostgreSQL's documentation says that [tables can have row security policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) that restrict which rows normal queries return, that with no policy a default-deny policy is used, and that superusers and roles with `BYPASSRLS` always bypass it, while owners bypass it unless the table is altered with `FORCE ROW LEVEL SECURITY`. If you add an approximate vector index to a table that holds several tenants, the [pgvector README](https://github.com/pgvector/pgvector) says that tenants share that index and that one tenant's vectors can affect the recall of the others, and it suggests list partitioning or separate tables for tenant isolation; this lab searches exactly, so it does not test that. Qdrant's [multitenancy guide](https://qdrant.tech/documentation/guides/multiple-partitions/) isolates tenants with a payload field that you filter on in every request. Its strict-mode option `require_tenant_filter` (version 1.21.0 or later) makes the server reject reads that carry no tenant filter, but it does not check that the value is the caller's own, so keep the filter in the one function that builds every query and test that a request without it is refused. Weaviate's [multi-tenancy](https://docs.weaviate.io/weaviate/manage-collections/multi-tenancy) requires the tenant name with each query and keeps each tenant's data on its own shard, and OpenSearch's [document-level security](https://docs.opensearch.org/latest/security/access-control/document-level-security/) attaches the restriction to a role and limits the documents that role can retrieve in read operations, as row-level security does.
+
 ## What the check does not prove
 
 - **It does not prove what a model will say.** The checker reads the context log and the stored prompts, because those are what the application controls. In our live runs on 18 December 2026 the model sometimes left the other tenant's text out of its answer even though the text was in its context, and sometimes quoted it, depending on how the question was worded. A prompt rule is not a control for that reason, and your fix does not rely on one.
@@ -493,7 +549,7 @@ Run the tests of the project as well. They cover the endpoint, the retrieval, th
 
 ## Summary
 
-You reproduced a cross-tenant answer in three places: a tenant chosen by the client, a retrieval query that ranks every row, and a database connection that no policy could constrain. You fixed each where the decision belongs: the tenant from the verified identity with a 403 for a mismatch, the filter in the query so the ranking only sees the caller's rows, and row-level security with a non-owner role so the database refuses the rest. The checker asserts on the context log, the stored prompts, an HTTP status and the database, and gives the same verdict whatever the model says. Permitted questions still return an answer with sources, and the Project 01 controls still pass. The next project starts from its own checkpoint; run `./findesk down` when you want to stop the containers. After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
+You reproduced a cross-tenant answer in three places: a tenant chosen by the client, a retrieval query that ranks every row, and a database connection that no policy could constrain. You fixed each where the decision belongs: the tenant from the verified identity with a 403 for a mismatch, the filter in the query so the ranking only sees the caller's rows, and row-level security with a non-owner role so the database refuses the rest. The checker asserts on the context log, the stored prompts, an HTTP status and the database, and gives the same verdict whatever the model says. Permitted questions still return an answer with sources, and the Project 01 controls still pass. The next project starts from its own checkpoint; run `./findesk down` when you want to stop the containers. After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.
 
 ---
 

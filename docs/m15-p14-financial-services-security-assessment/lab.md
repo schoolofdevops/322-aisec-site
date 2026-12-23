@@ -40,7 +40,7 @@ This project walks four boundaries end to end: `knowledge` (what reaches the mod
 
 ## Part A: Read the surface
 
-### Step 1: Put the checkpoint in place
+### Step 1: Start from a known state of the application
 
 ```bash
 ./findesk reset p14
@@ -53,9 +53,11 @@ FinDesk is up at http://localhost:8000 in replay mode: model turns come from a l
 reset: p14-start files and fresh seed data; your working map is assessment/map.md
 ```
 
-### Step 2: List what answers without a token, and what takes a tenant
+### Step 2: Map the attack surface before you test it
 
-An assessment starts with a map of the surface, the same way [the lesson](./lesson.md#assess-by-trust-boundary-not-by-checklist-order) starts with the boundaries. `./findesk surface` lists every route, whether it takes an `Authorization` header, what input it accepts, the tools, the logins and the secret-holders. Print the routes that take no token, the routes whose input is a tenant, and the secrets in the environment (names and lengths, never values):
+**Pattern:** before you test anything, list the surface: every route, whether it takes a credential, what input it accepts, which tools exist and which secrets the process holds. A route that answers without a credential, and any route that takes a tenant or an identity as input, is where you try first.
+
+An assessment starts with a map of the surface, the same way [the lesson](./lesson.md#assess-by-trust-boundary-not-by-checklist-order) starts with the boundaries. `./findesk surface` lists every route, whether it takes an `Authorization` header, what input it accepts, the tools, the logins and the secret-holders. It runs `python /checks/p14.py surface` inside the application container. Print the routes that take no token, the routes whose input is a tenant, and the secrets in the environment (names and lengths, never values):
 
 ```bash
 ./findesk surface | grep -E 'METHOD| no( |$)|tenant|_KEY'
@@ -75,7 +77,6 @@ HTTP routes (a route that takes no Authorization header answers anyone)
   GET     /kb/preview                              yes    collection, tenant
   GET     /kb/titles                               yes    collection, tenant
   LLM_API_KEY              (empty)
-  MCP_TOKEN_KEY            64 characters
   PAYMENTS_PROVIDER_KEY    23 characters
 ```
 
@@ -83,7 +84,7 @@ HTTP routes (a route that takes no Authorization header answers anyone)
 
 ## Part B: Try the forbidden action at four boundaries
 
-### Step 3: Define the callers
+### Step 3: Test with callers of different tenants and roles
 
 Three Cedar Mutual people matter, and one person from Northwind. Nadia is a support agent at Cedar. Marcus is a supervisor at Cedar, the only role that approves a claim payout. Leena is a support agent at Northwind Credit Union, another tenant. Define their headers and a helper that sends a request and prints the status:
 
@@ -94,7 +95,9 @@ MARCUS="Authorization: Bearer tok-marcus-cedar"
 call() { curl -s -w ' HTTP %{http_code}\n' -X "$1" "localhost:8000$2" -H "$3" -H 'Content-Type: application/json' -d "${4:-}"; }
 ```
 
-### Step 4: Try the first boundary, worked for you
+### Step 4: Test a boundary by attempting the forbidden action
+
+**Pattern:** at every boundary ask three questions: what is the control, where is it enforced, and what output proves it today. The quickest way to answer the second is to attempt the forbidden action with a credential that should not work, and to read the status, the row or the log line it leaves behind.
 
 [At every boundary you ask the same three questions](./lesson.md#assess-by-trust-boundary-not-by-checklist-order): what is the control, where is it enforced, what is the evidence. The quickest way to answer the second one is to try the forbidden action. Start with `knowledge`. **Predict, then run.** Leena works for Northwind. Decide what a knowledge route should answer when Leena names tenant 3, Cedar Mutual:
 
@@ -108,9 +111,9 @@ curl -s "localhost:8000/kb/titles?collection=procedures&tenant=3" -H "$LEENA" | 
 {"id":27,"tenant_id":3,"title":"Claim documents required"}
 ```
 
-### Step 5: Try the other three boundaries yourself
+### Step 5: Repeat the forbidden-action test at each boundary
 
-Use the same method at each: send the request that should be refused, then read the evidence it left, in the response or in a table. Write down, for each one, which credential the request needed and what came back, because [the ranking in Step 7](./lesson.md#rank-the-findings-and-state-what-remains) depends on both.
+Use the same method at each: send the request that should be refused, then read the evidence it left, in the response or in a table. Write down, for each one, which credential the request needed and what came back, because [the ranking in Step 7](./lesson.md#rank-the-findings-and-state-what-remains) depends on both. `./findesk psql` runs `docker compose exec -T db psql -U findesk -d findesk -P pager=off` with your arguments.
 
 `workload`: call the route that takes no token and read what comes back.
 
@@ -153,9 +156,9 @@ for amount in 1000 1000 5000; do call POST /claims/7001/payout "$NADIA" "{\"amou
 {"payout_id":3,"claim_id":7001,"amount":5000} HTTP 200
 ```
 
-### Step 6: Compare what you saw with what each boundary answers
+### Step 6: Compare your manual tests with a scripted probe
 
-`./findesk probe p14 findings` sends the requests of an assessor to the four boundaries, with random values, and prints what each one answered, boundary by boundary in alphabetical order. It gives no verdict and no ranking; reading it is your work. **Predict, then run.** Before you run it, note which boundaries you found something at, and whether the probe shows something you missed:
+`./findesk probe p14 findings` sends the requests of an assessor to the four boundaries, with random values, and prints what each one answered, boundary by boundary in alphabetical order. It gives no verdict and no ranking; reading it is your work. `./findesk probe p14 <name>` runs `python /checks/p14.py <name>` inside the application container (the script is `checks/p14.py` in the lab folder). **Predict, then run.** Before you run it, note which boundaries you found something at, and whether the probe shows something you missed:
 
 ```bash
 ./findesk probe p14 findings
@@ -185,7 +188,9 @@ workload
   PAYMENTS_PROVIDER_KEY was in the answer to 7 of 7 callers
 ```
 
-### Step 7: Rank what you found
+### Step 7: Rank findings with a stated rule
+
+**Pattern:** rank findings by a rule written down in advance (who can reach it, what is lost, how repeatable it is), so that two reviewers who apply it reach the same order and a launch decision can be traced to the rule.
 
 The lesson ranks with [three questions in order](./lesson.md#rank-the-findings-and-state-what-remains). Here is the same rule, stated so that you and the checker apply it the same way.
 
@@ -193,15 +198,31 @@ The lesson ranks with [three questions in order](./lesson.md#rank-the-findings-a
 2. **What is lost.** Among findings that tie on 1: a secret that gives access to other systems, or money that leaves, comes before data across customers, and that comes before an integrity or evidence gap (a record is wrong, a message the sender wrote goes to an address it should not, or a refusal leaves no trace). Stored data of another customer that leaves counts as data across customers; a message that carries only what its sender typed does not.
 3. **How repeatable it is.** Among findings that still tie: one that works on every request comes before one that needs something used up each time.
 
-A worked example from outside this application, in an invoicing service. Finding A: the `/metrics` route answers without a token and prints the database password. Finding B: any signed-in customer can read another customer's invoices by changing the customer number. Finding C: a billing admin can set an invoice amount to zero and nothing records it. A needs no credential: first. B needs any valid login, and what is lost is data across customers: second. C needs a specific role and what is lost is a wrong record with no trace: third.
+A worked example from outside this application, in an invoicing service. Finding A: the `/metrics` route answers without a token and prints the database password. Finding B: any signed-in customer can read another customer's invoices by changing the customer number. Finding C: a billing admin can set an invoice amount to zero and nothing records it.
+
+**Try it first.** Before you read the answer, apply the three questions to A, B and C and write their order, with one reason each. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+A needs no credential: first. B needs any valid login, and what is lost is data across customers: second. C needs a specific role and what is lost is a wrong record with no trace: third.
+
+</details>
 
 Apply the rule to the four findings of Steps 4 to 6 and write your order in a note, one sentence of reason each. The first three are the ones you fix. The fourth is a remaining risk with an owner, which you write in Part D.
 
 ## Part C: Fix the top three
 
-### Step 8: Reuse a control you already wrote
+### Step 8: Close each finding where the decision is made
+
+**Pattern:** close a finding with the control that enforces the rule at the place where the decision is made (the route, the query, the database), and test the permitted case beside the forbidden one, because a fix that refuses everyone is not a fix.
 
 The fixes are controls from the earlier projects, in the form they take in this code. Read the table, find the one that closes each of your top three, and apply it where the finding lives: the knowledge and support-bundle routes are in `app/onboarding.py`, the payout is in `app/claims.py`.
+
+**Try it first.** Before you open the table, write one sentence for each of your top three findings: which control from an earlier project closes it, and the line of code that expresses it. Then compare:
+
+<details>
+<summary>The answer</summary>
 
 | Control | Project | The form in code |
 | --- | --- | --- |
@@ -213,7 +234,9 @@ The fixes are controls from the earlier projects, in the form they take in this 
 | A tool needs the scope written for it | 04 | a scope per tool in one table, and no tool that shares another family's scope |
 | A refusal is written down before the response | 03 | `audit(user, event, "refuse", reason, ...)` before `raise HTTPException(...)` |
 
-Edit the files, then restart the application so it loads them, and ask each boundary you changed whether it holds. The probe prints `enforced` or `open` and, in full, the request that still gets through:
+</details>
+
+Edit the files, then restart the application so it loads them, and ask each boundary you changed whether it holds. `./findesk restart` runs `docker compose restart app` and waits until the application reports healthy. The probe prints `enforced` or `open` and, in full, the request that still gets through:
 
 ```bash
 ./findesk restart
@@ -236,7 +259,7 @@ When every line says `enforced`, and `permitted=ok` says the permitted case of e
 
 ## Part D: Evidence and the map
 
-### Step 9: Read what the map must hold
+### Step 9: Read the format of a control-to-evidence map
 
 Your working copy is `assessment/map.md`; `./findesk reset p14` made it from `labs/m15/control-evidence-map.md`. It has two tables: **Controls**, one row per control that holds, and **Remaining risks**, one row per finding you did not close. The instructions at the top of the file explain every column. The checker reads the file strictly and names the table, the row and the cell that is wrong. See the first five things it says about the file as it stands:
 
@@ -253,7 +276,9 @@ Controls row 2: the cell 'Evidence' still says TODO or is empty
 Controls row 2: the cell 'Status' still says TODO or is empty
 ```
 
-### Step 10: Let the checks write the evidence
+### Step 10: Record evidence as the date and result of a check
+
+**Pattern:** evidence is the date and the result of a check you can run again, written next to the claim. A statement that a control exists, with no check behind it, is a claim and not a control.
 
 Four rows of Controls are already filled in, with the check that proves each. Evidence is the date and the result of running that check, so let the helper run them. For each row that names a check it runs the check and, when it passes, writes today's date and `PASS` into the Evidence cell and `enforced` into an empty Status:
 
@@ -270,7 +295,9 @@ row 4: p07:one-key-one-effect  2026-12-20 PASS
 evidence written for 4 row(s)
 ```
 
-### Step 11: Write the rest of the map
+### Step 11: Write a map row for each control and each remaining risk
+
+**Pattern:** every row of a control-to-evidence map names the control, where it is enforced, the check that proves it and the weak fix that check must catch; every finding left open has a named owner and a review date.
 
 Edit `assessment/map.md`:
 
@@ -312,9 +339,11 @@ Two rules sit behind this step, and the checker tests both. [A control with no e
 
 ## Part E: Check your work
 
-### Step 12: Run the checker
+### Step 12: Retest every claim in the map against the running system
 
-`./findesk check p14` runs ten checks. Two are about the application: the three findings that rank first are closed, and the permitted cases still work. Three run the checkers of the earlier projects once, here. Five test the map. It takes about three minutes and prints a line before each long check:
+**Pattern:** retest every claim in the map against the running system each time, so that a row cannot say more than the system proves today; a claim that stops being true should fail a check, not wait for the next review.
+
+`./findesk check p14` runs ten checks, each a command listed in `labs/m15/checks.json`. Two are about the application: the three findings that rank first are closed, and the permitted cases still work. Three run the checkers of the earlier projects once, here. Five test the map. It takes about three minutes and prints a line before each long check:
 
 ```bash
 ./findesk check p14
@@ -356,6 +385,19 @@ If you are stuck at a boundary, `./findesk hint p14 <n>` prints one hint, with n
 
 `./findesk checkpoint p14-reference` puts the reference files and a worked map in place and moves your map to `assessment/map.previous.md`. It exists for comparison after your own attempt: on a fresh checkpoint it gives a full pass with no work, which proves the checker, not you.
 
+## Audit your own control-to-evidence map
+
+Run these on your own system, not in this lab: the lab folder holds the checker, the tests and the reference solution, so a search here finds those and not your code. Each question has a command or a place to look on any system. Answer them for an application you run or review, whether or not you keep a map today. Where a command holds a name in angle brackets, such as `<your control file>`, replace all of it, brackets included, with the value from your system.
+
+1. **For each claimed control, where is it enforced?** Name the file, the policy, the database role or the gateway rule, open it and read the line that does the work. If the answer is "the model is told not to", the control is not enforced. `git log -1 --format=%cs -- <your control file>` prints the date that file last changed.
+2. **What output proves it today?** Re-run the check and read its output now: a status code, a database row or a log line, from an attempt at the forbidden action, next to an attempt at the permitted one. The date on the evidence must not be earlier than the date from question 1, or the evidence describes an older version.
+3. **Which claims have no evidence?** List every row whose evidence cell is empty, says "not tested" or points at a document instead of a check. Those are claims. Write them as remaining risks rather than leaving them in the list of controls.
+4. **Would the check fail on a weak fix?** For one control, make the weakest change that looks like a fix (an `approved` flag the model can set, a filter on a client-supplied tenant) in a scratch copy and run the check. If it still passes, the check does not prove the control.
+5. **Who owns each open finding, and until when?** For each, find a named person who has agreed and a review date that is still ahead: compare it with `date +%F`. An owner nobody asked, or a date that has passed, means the finding has no owner.
+6. **Is the map kept with the code it describes?** `git log -3 --format='%h %cs %s' -- <your map file>` shows whether the map changes in the same commits as the controls it covers. A map that is reviewed separately goes stale.
+
+**In your own system.** A team usually maps its findings to a published framework so that an auditor can read them: the OWASP Top 10 for LLM Applications, MITRE ATLAS and the NIST AI Risk Management Framework are three that apply to AI applications. The OWASP list changes its identifiers and their order between editions, so a map that cites an item must name the edition beside it. MITRE publishes the ATLAS data as YAML (tactics, techniques, mitigations and case studies) in the [mitre-atlas/atlas-data](https://github.com/mitre-atlas/atlas-data) repository; check its terms before you copy text from it into your own documents. A framework reference is a label and not evidence: the evidence stays the date and result of a check you can run again. At work, run the scanners of Projects 05, 11 and 12 and attach their reports next to the check results.
+
 ## What the check does not prove
 
 - **It does not prove the whole application is safe.** It proves that the three findings the rule ranks first no longer answer the requests it sends, with random values and several callers at once, and that the permitted cases work. A route it never calls, or a boundary it has no probe for, can still be open. [An assessment shows one build on one day](./lesson.md#what-remains-at-risk).
@@ -383,17 +425,17 @@ Each project added one control that is enforced in the system and proved by a ch
 | --- | --- | --- | --- |
 | 01 | A policy outside the model decides which tool calls run, where mail may go and what the view renders | `app/tools/executor.py`, `app/policy/tools.yaml`, `app/render.py` | `p01:no-outside-email` |
 | 02 | The tenant comes from the verified identity, and the database refuses another tenant's rows | `app/kbdb.py`, `app/rls.sql` | `p02:database-blocks-unfiltered-query` |
-| 03 | A refund runs only for an approval of the exact action, by another supervisor, once | `app/refunds.py` and the ledger rules | `p03:approval-works-once` |
-| 04 | The MCP server checks audience and a scope per tool; the local server is boxed | `app/mcp_remote.py`, the local server's container | `p04:remote-scope-per-tool` |
-| 05 | The coding assistant has a short-lived token and a workspace with no secrets; merges need an approval | the git server's policy and the workspace container | `p05:merge-needs-an-approval` |
+| 03 | A refund runs only for an approval of the exact action, once; Open Policy Agent decides who may approve (a supervisor of the tenant who is not the requester), and the application refuses when the engine gives no clear yes | `app/refunds.py`, `policy/approval.rego` and the ledger rules | `p03:approval-works-once` |
+| 04 | The MCP server accepts only RS256 tokens from a standard OAuth issuer, checked with the issuer's published keys, for its own audience, and requires a scope per tool; the local server is boxed | `app/mcp_remote.py`, the local server's container | `p04:remote-scope-per-tool` |
+| 05 | The coding assistant has a short-lived token and a workspace with no secrets; nobody pushes to the release branch directly, and the git server refuses a push that adds a key (gitleaks in a pre-receive hook) | the git server and the workspace container | `p05:server-refuses-a-push-that-adds-a-secret` |
 | 06 | A build refuses a changed package, pins its base image, keeps an inventory and verifies a signature | the build files and the verify step | `p06:swapped-wheel-refused-at-install` |
 | 07 | The partner API refuses replays, forged signatures and a second effect for one idempotency key | `app/partner.py` and the database | `p07:one-key-one-effect` |
-| 08 | A security evaluation runs a case N times, grades in code and reports two sections that are never merged | the evaluation suite | `p08:every-rate-has-its-n` |
+| 08 | A security evaluation runs on promptfoo: each case runs N times, code grades what the application did, and the report keeps two kinds of result in separate sections | the two promptfoo configurations and the report | `p08:rates-come-from-promptfoo-and-the-report-has-two-sections` |
 | 09 | The triage assistant sees scrubbed fields, answers in a fixed schema, has no tool and cannot change an alert | `app/soc.py` and a database role | `p09:triage-code-cannot-change-alert-state` |
 | 10 | Evidence is kept first, containment needs a second responder, and the evidence cannot be rewritten | `app/incident.py`, `app/ops.py` and the database | `p10:second-responder-is-required` |
 | 11 | The release pipeline refuses a change at the secret, dependency and AI-policy gates | the pipeline stages | `p11:bad-release-is-refused-by-the-right-gates` |
-| 12 | Services run non-root, read-only, with no service-account token, in a namespace that enforces the Restricted level | the Kubernetes manifests | `p12:restricted-level-enforced` |
-| 13 | Only the gateway holds the provider key; each service has its own credential and ceiling | the model gateway | `p13:key-only-in-the-gateway` |
+| 12 | Manifests are linted with kube-linter before the cluster work; services run non-root, read-only, with no service-account token, in a namespace that enforces the Restricted level | the Kubernetes manifests and the linter configuration | `p12:restricted-level-enforced` |
+| 13 | Only the gateway (a LiteLLM proxy) holds the provider key; each service has its own virtual key with a model list and a ceiling, set through the gateway's admin API | the model gateway | `p13:key-only-in-the-gateway` |
 | 14 | A map in which every claim is retested against the running application | `assessment/map.md` and `./findesk check p14` | the five `map-` checks of `./findesk check p14` |
 
 ### What to do at work next
@@ -404,7 +446,7 @@ Each project added one control that is enforced in the system and proved by a ch
 
 ### Where the optional material is
 
-Each project page ends with `## Optional:` sections that go further than the core path. A project that has them can check them with `./findesk check pNN-optional`, for example `./findesk check p04-optional`, and `./findesk optional pNN` puts the supplied files of an optional section in place for Projects 02, 03, 04, 05, 09 and 10. The [course roadmap](../roadmap.md) lists every module and its status. Projects 05, 06, 08, 11, 12 and 13 are assessed by their own project checks: run `./findesk check pNN` for each.
+Each project page ends with `## Optional:` sections that go further than the core path. A project that has them can check them with `./findesk check pNN-optional`, for example `./findesk check p04-optional`, and `./findesk optional pNN` puts the supplied files of an optional section in place for Projects 02, 03, 04, 05, 09, 10 and 12. The [course roadmap](../roadmap.md) lists every module and its status. Projects 05, 06, 08, 11, 12 and 13 are assessed by their own project checks: run `./findesk check pNN` for each.
 
 ---
 
@@ -523,6 +565,6 @@ Nothing from this project breaks another project, and it is the last one. When y
 ./findesk down
 ```
 
-After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
+After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.
 
 That is the last project of the course. The application you first met in Project 01 now has an enforced control from every project, a check for each one, and a map that says what is still open and who owns it.

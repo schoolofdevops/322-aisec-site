@@ -69,7 +69,7 @@ flowchart LR
   P -->|allowed and arguments valid| T[Tool]
   P -->|denied| X[Refusal returned to model, logged]
   T -->|least-privilege credential| S[Systems]
-  M -->|text output| E[Escape and allowlist filter]
+  M -->|text output| E[Parse, sanitize, link allowlist]
   E --> V[Rendered view]
 ```
 
@@ -77,7 +77,7 @@ flowchart LR
 
 **2. Argument constraints, checked outside the model.** Allowing a tool is not enough. An allowed email tool with any recipient is still an exfiltration route (a way to move data out). So the server checks the arguments: the recipient must be the customer on this ticket, the amount must be under the limit, the file path must sit inside the allowed folder. These checks are ordinary code and have ordinary tests.
 
-**3. Treat model output as untrusted.** The output is also a boundary. If the assistant's reply is rendered as HTML or Markdown, a hostile instruction can make it write an image tag or a link that sends data to an outside address when the page loads or the user clicks. That is the Slack AI pattern. So you escape the output (turn markup into plain text) before it is displayed, and you allow only link and image targets from a list you maintain. Treat anything that acts on the output, such as a script or a database query, the same way: validate it first.
+**3. Treat model output as untrusted.** The output is also a boundary. If the assistant's reply is rendered as HTML or Markdown, a hostile instruction can make it write an image tag or a link that sends data to an outside address when the page loads or the user clicks. That is the Slack AI pattern. So you render the output with a Markdown parser that has raw HTML switched off, clean the result with an HTML sanitizer that keeps only a short allowlist of tags, attributes and URL schemes, and allow link targets only from a list you maintain. A simple rule is to drop images altogether, because a browser fetches an image without a click. Use a maintained parser and sanitizer, not regular expressions you wrote; the one rule they cannot know, which hosts are yours, is a few lines of your own. Test the renderer by feeding it hostile strings and reading what comes out. Treat anything that acts on the output, such as a script or a database query, the same way: validate it first.
 
 **4. Least privilege for the assistant's credentials.** Least privilege means giving only the access the job needs. If the assistant runs with an all-powerful service account (a shared login for software), one successful injection has the power of that account. Do the same for each tool: one narrow credential per tool, not one shared key. Give it the access of the user it serves, or less. Then what a fooled model can do is limited to what that user could already do. This also limits the damage when a control above has a bug.
 
@@ -111,7 +111,7 @@ When you review an assistant at work, ask:
 1. Which text sources can an outsider write to, and does the assistant read them?
 2. Which tools can the assistant call, and where is the check by user role?
 3. Do argument checks, such as recipient and amount, run in code?
-4. Is output escaped, and are link and image targets on an allowlist?
+4. Is output rendered by a parser and a sanitizer with an allowlist, are link targets on a list, and has the renderer been tested with hostile strings?
 5. What credential does the assistant run with, and is it the user's or broader?
 6. Does the test suite include both the poisoned and the normal input, with evidence that is not the model's word?
 
@@ -119,7 +119,7 @@ When you review an assistant at work, ask:
 
 - Indirect injection: an outsider's text reaches the prompt through a document, and the model has no reliable way to separate it from your instructions.
 - Prompt-level defenses lower susceptibility. They are not a control you can enforce or test.
-- Controls that hold: tool allowlist by the user's role, argument checks outside the model, escaped output with link and image allowlists, least-privilege credentials.
+- Controls that hold: tool allowlist by the user's role, argument checks outside the model, sanitized output with a link allowlist and no images, least-privilege credentials.
 - Verify both ways: the prohibited action fails and the permitted task works. Keep deterministic results apart from repeated model runs.
 
 Next, module 3 asks the question this module leaves open. These controls decide what the assistant may do. What decides whose data it may see, when one search index holds the records of many customers?

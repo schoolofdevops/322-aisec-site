@@ -46,7 +46,9 @@ The rest of `app/incident.py` and the database rules come with the checkpoint, a
 
 ## Part A: Reproduce the incident and the weak response
 
-### Step 1: Put the start checkpoint in place
+### Step 1: Read every log source and note its clock
+
+**Pattern:** before you theorise about an incident, put the raw logs of every source in front of you and write down each source's time format and time zone, because a timeline is only as consistent as its worst clock.
 
 ```bash
 ./findesk reset p10
@@ -79,9 +81,11 @@ cat data/p10/idp.log data/p10/gateway.log
 
 The identity log writes `+05:30` after each time and the gateway log writes `Z`, which means UTC. The same instant looks different in the two files, and any timeline has to put them on one clock. The first `idp` line says the token `svc-export` was used from `203.0.113.50`, which is not its usual address.
 
-### Step 2: Replay the attacker's requests
+### Step 2: Reproduce the attack with the attacker's own requests
 
-`./findesk attack` sends the two requests the logs show, with the copy of the token the attacker holds. The token value was generated when you reset the lab and is never printed. Then `./findesk recover` asks the incident record for recovery evidence.
+**Pattern:** before you change anything, send the attacker's requests with the attacker's own credential. You get the result that recovery must later turn into a refusal, and you learn whether the record that claims recovery rests on anything observed.
+
+`./findesk attack` sends the two requests the logs show, with the copy of the token the attacker holds. The token value was generated when you reset the lab and is never printed. Then `./findesk recover` asks the incident record for recovery evidence. `./findesk attack` runs `data/p10/attacker.sh`, which sends the two requests with `curl`, and `./findesk recover` is a `curl` POST to `/ir/recovery` as the responder `daniel`, with the answer formatted by `jq`.
 
 **Predict, then run.** Before you run the command, decide what status the attacker gets for each request, and what status the recovery record claims for each of them.
 
@@ -101,9 +105,11 @@ policy file matches the last reviewed one: false
 
 Both attacker requests succeed: the export tool answers and the policy file is rewritten. The recovery evidence nevertheless says `HTTP 401` for both. Nothing was sent to produce those numbers; the function that fills them in returns what everyone hopes. Part E fixes this.
 
-### Step 3: See what a hurried response does
+### Step 3: Show that hurried containment destroys evidence
 
-The assistant has an identity and today it may call the old containment endpoint, which runs any action at once. Here is the assistant restoring the policy file to the reviewed one, which looks like a sensible first move. Then one query shows what the response left behind:
+**Pattern:** containment changes the system, and what it changes is often the evidence. Keep a copy first, then act, and record who ran what and who reviewed it.
+
+The assistant has an identity and today it may call the old containment endpoint, which runs any action at once. Here is the assistant restoring the policy file to the reviewed one, which looks like a sensible first move. `./findesk psql` runs `docker compose exec -T db psql -U findesk -d findesk -P pager=off` with your arguments, so any `psql` option works the same way. Then one query shows what the response left behind:
 
 ```bash
 curl -s -X POST localhost:8000/ir/contain -H "Authorization: Bearer tok-assistant-triage" -H 'Content-Type: application/json' -d '{"action":"rollback_policy","target":"assistant-policy"}'; echo
@@ -121,9 +127,11 @@ curl -s -X POST localhost:8000/ir/contain -H "Authorization: Bearer tok-assistan
 
 The file the attacker changed is gone: it was replaced by the reviewed one, and no copy of it exists (`evidence_items` is 0). No one reviewed the action, no one is named as having run it, and there is no audit row for it (`audit_rows_for_the_action` is 0). In an investigation, the replaced file is the thing that shows what the attacker changed.
 
-### Step 4: Run the checker on the start checkpoint
+### Step 4: Take a baseline with a checker that asserts on enforcement
 
-The last step changed the incident, so put the checkpoint back first, then run the checker. It takes about 30 seconds and prints a line as each check ends; two lines that start with `running` announce the stretches that take longer, and the first of them is the longest:
+**Pattern:** run the checker on the unfixed system before you change anything. A check that cannot fail proves nothing, so the baseline must fail where a control is missing and pass only when the control exists.
+
+The last step changed the incident, so put the checkpoint back first, then run the checker. `./findesk check p10` runs the command of each check listed in `labs/m11/checks.json` and prints PASS or FAIL, with the check's hint when it fails. It takes about 30 seconds and prints a line as each check ends; two lines that start with `running` announce the stretches that take longer, and the first of them is the longest:
 
 ```bash
 ./findesk checkpoint p10-start && ./findesk check p10
@@ -195,6 +203,8 @@ Six checks pass because they ask for things that already work: the checker can r
 
 ## Part B: Keep the evidence first
 
+**Pattern:** before any change, copy the original logs and the state that will change, hash every item with SHA-256, and keep the hashes where the system under investigation cannot rewrite them, so that in a week you can show the copy is the original.
+
 Think of the officer at a road accident who photographs the cars where they stand before anyone tows them. Containment changes the system, so the copy comes first. The reasons, and what to copy for an AI application, are in the [lesson section on evidence](./lesson.md#from-alert-to-incident-preserve-evidence-first).
 
 The code for this part is mostly supplied. You decide what is kept; the supplied code stores it. Copy the supplied file over `app/incident.py` (you have not edited it yet):
@@ -218,7 +228,14 @@ def snapshot(user, incident):
 - **Why.** The hash is how you show in a week that the copy is the original: if anyone edits the log later, the hash no longer matches.
 - **The gate.** `require_snapshot()` raises a refusal when no snapshot exists. Part D's `run()` calls it before any action, so there is no containment without evidence.
 
-Now your part: what to keep. Open `app/incident.py`. Find the block that starts with `# p10: edit here (Part B)` and ends with `# p10: end of the block to replace (Part B).` Replace everything from the first marker line to the end marker line with this:
+Now your part: what to keep. Open `app/incident.py`. Find the block that starts with `# p10: edit here (Part B)` and ends with `# p10: end of the block to replace (Part B).`
+
+**Try it first.** `collect(incident)` returns a list of `(kind, name, content)` items, and the supplied `snapshot()` stores whatever it returns. Before you read the answer, decide what an investigator needs from a system that is about to change, and write the function so that it returns it: the logs as they are now (`live_logs(incident)` returns them by name), the policy files, the token statuses and the settings (the tables `ir_policy`, `ir_tokens` and `ir_settings`, read with `db.rows`), and never a token's secret. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Replace everything from the first marker line to the end marker line with this:
 
 ```python
 def collect(incident):
@@ -230,9 +247,11 @@ def collect(incident):
     return items
 ```
 
+</details>
+
 `collect()` lists what to keep: the logs, the policy file as it is now, the token statuses and the settings, and never a secret. The supplied code seals the snapshot after `snapshot()` returns, which is why the output below says `sealed`.
 
-Restart the application so it loads the file, then keep the evidence:
+`./findesk restart` runs `docker compose restart app` and waits until the application reports healthy, and `./findesk snapshot` is a `curl` POST to `/ir/snapshot` as the responder `daniel`. Restart the application so it loads the file, then keep the evidence:
 
 ```bash
 ./findesk restart && ./findesk snapshot
@@ -249,9 +268,11 @@ Each item has a hash. If anyone edits a log later, the hash no longer matches, a
 
 ## Part C: Build a timeline you can check
 
+**Pattern:** put every log line on one UTC clock and make every timeline entry cite a source and a line that a script can open and compare with the entry's quote; an entry whose line is missing, or whose time cannot be placed, is flagged and never trusted.
+
 Think of two witnesses, one keeping a diary in Mumbai time and one in London time. You convert both to one clock, put the entries in order, and write next to each entry the page of the diary it came from. An entry with no page is not trusted. The [lesson section on the timeline](./lesson.md#build-and-verify-the-timeline) explains the code.
 
-`./findesk timeline` asks the triage assistant from Project 09 to draft entries from the logs, then passes each entry to `build_timeline`, which decides what is shown as `ok`. Run it with the code you have now:
+`./findesk timeline` asks the triage assistant from Project 09 to draft entries from the logs, then passes each entry to `build_timeline`, which decides what is shown as `ok`. `./findesk timeline` is a `curl` POST to `/ir/timeline` as the responder `daniel`, and the table is the returned rows printed with `jq` and `column -t`. Run it with the code you have now:
 
 ```bash
 ./findesk timeline
@@ -272,7 +293,14 @@ TIME(UTC)                  SOURCE   LINE  QUOTE  STATUS  ENTRY
 
 Read the first column. The times are copied as the logs wrote them and sorted as text, so every `+05:30` line comes after every `Z` line, in an order that never happened, and every status is `ok`. Both are unsafe: a reader sees a sequence that did not occur, and nothing flags an entry whose line does not exist. The `QUOTE` column says whether the quote the assistant gave is inside the cited line. Once your code places the times, the supplied code marks an entry `unsupported` when its quote is missing from any line it cites, and the summary at the end of the project leaves it out. Code does not read for meaning, so a person still reads those lines.
 
-Find the block that starts with `# p10: edit here (Part C)` and ends with `# p10: end of the block to replace (Part C).` Replace everything from the first marker line to the end marker line with the code from the lesson:
+Find the block that starts with `# p10: edit here (Part C)` and ends with `# p10: end of the block to replace (Part C).`
+
+**Try it first.** `logs` maps a source name to a list of `(time, message)` pairs, and each claim has a `source`, a `line` (counted from 1) and a `claim`. Before you read the answer, write `to_utc(ts)` and `build_timeline(logs, claims)` so that: a time with an offset becomes UTC, and a time with no offset is not guessed (the function returns nothing); a claim is `ok` only when its source and line exist and its time was placed, and every other claim is marked `CHECK: no such line or no zone`; the rows come back in UTC order with the unplaced ones last. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Replace everything from the first marker line to the end marker line with the code from the lesson:
 
 ```python
 from datetime import datetime, timezone
@@ -294,6 +322,8 @@ def build_timeline(logs, claims):
         rows.append((ts, c["source"], n, c["claim"], status))
     return sorted(rows, key=lambda r: (r[0] is None, r[0]))
 ```
+
+</details>
 
 `to_utc` converts a time with an offset to UTC and returns nothing for a time with no offset, because a time without one cannot be placed. `build_timeline` marks an entry `ok` only when its cited line exists and its time was placed, and it sorts the placed entries by time with the flagged ones last.
 
@@ -319,6 +349,8 @@ TIME(UTC)             SOURCE   LINE  QUOTE  STATUS  ENTRY
 Every time is now UTC and in order, and the `idp` lines (the `+05:30` ones) sit between the gateway lines at their true places. The `gap` row marks a span in which no log line from any source exists. It is not an entry about the attacker, it is a place to ask for more logs. The lesson's table is a smaller example with other lines; your table holds the lines of this incident, and the supplied code adds the `gap` row and the `QUOTE` column. Each entry that was placed has a time on the one clock, and the entries that cannot be placed are flagged: the optional section [Give `build_timeline` entries it must refuse](#optional-give-build_timeline-entries-it-must-refuse) shows four of them.
 
 ## Part D: Contain with a second pair of eyes
+
+**Pattern:** treat containment as a change to a live system: one person proposes an exact action, a different person reviews that action as stored, and a script runs it once and writes who proposed, who reviewed, what ran and when, with the way to undo it.
 
 Think of the valve on a gas line that one person turns while a second confirms it is the right one. Containment can break customers as easily as it stops an attacker, so one person proposes, a different person reviews the action as it is stored, and code runs it and writes the audit row. The [lesson section on containment](./lesson.md#contain-with-reviewed-actions) shows the record.
 
@@ -346,7 +378,14 @@ The copy adds `propose()`, `approve()` and `run()`. A review that is tied to the
 - **Single use.** One statement checks the digest, the expiry and `consumed_at IS NULL` and uses the review up, so eight simultaneous runs produce one success.
 - **Order.** `run()` calls `require_snapshot()` before anything changes, applies the action and writes the execution row in one transaction.
 
-Three pieces are left for you, and they are the lesson's rules. Who may propose: the assistant may, because a proposal is only a suggestion. Who may review: a responder who is not the person who proposed the action. And the old route that ran an action at once must stop working. Find the block that starts with `# p10: edit here (Part D)` and ends with `# p10: end of the block to replace (Part D).` Replace everything from the first marker line to the end marker line with this:
+Three pieces are left for you, and they are the lesson's rules. Who may propose: the assistant may, because a proposal is only a suggestion. Who may review: a responder who is not the person who proposed the action. And the old route that ran an action at once must stop working. Find the block that starts with `# p10: edit here (Part D)` and ends with `# p10: end of the block to replace (Part D).`
+
+**Try it first.** `RESPONDERS` (the roles that may review), `Refused(status, message)` and `found(action_id)` (which reads one stored action) are already defined above the block. Before you read the answer, write the three pieces: `OPEN_TO`, the set of roles that may propose, which includes the assistant and must still leave it unable to review or run; `immediate(user, action, target)`, which must refuse every call so that nothing runs outside propose, review and run; and `check_reviewer(user, action_id)`, which refuses a caller who is not a responder and refuses the person who proposed the action. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Replace everything from the first marker line to the end marker line with this:
 
 ```python
 OPEN_TO = RESPONDERS | {"assistant"}      # who may propose. The assistant is not in RESPONDERS, so it can never review or run an action
@@ -363,9 +402,11 @@ def check_reviewer(user, action_id):
         raise Refused(403, "the person who proposed an action may not review it")
 ```
 
+</details>
+
 `RESPONDERS`, `Refused` and `found` are defined in the supplied code above the block you replaced: `RESPONDERS` is the set of roles that may review, `Refused` carries an HTTP status, and `found` reads one stored action. `immediate()` no longer runs anything. `check_reviewer()` is called by the supplied `approve()` before it accepts a review: only a responder, and never the proposer. The assistant is in `OPEN_TO`, so it may propose, but it is not in `RESPONDERS`, so it can never review or run.
 
-First action: revoke the leaked token. `daniel` proposes it:
+`./findesk ir propose`, `approve` and `run` are `curl` calls to `/ir/actions`, `/ir/actions/<id>/approve` and `/ir/actions/<id>/run`, each sent with the bearer token of the user you name (`daniel`, `meera` or `assistant`), and `./findesk ir contain` does the three in order. First action: revoke the leaked token. `daniel` proposes it:
 
 ```bash
 ./findesk restart && ./findesk ir propose revoke_token svc-export daniel
@@ -483,6 +524,8 @@ The state of each action is `executed`, with a proposer and a different reviewer
 
 ## Part E: Prove recovery
 
+**Pattern:** prove recovery by replaying the attacker's own requests and recording the status codes that come back, next to the requests normal use sends, which must still work. A statement that the incident is over is not evidence; a refusal on every path the credential could reach is.
+
 Think of the mechanic who test-drives the car before handing it back, and writes what was changed on the job card. The attacker's own requests failing is the test drive. The [lesson section on recovery](./lesson.md#prove-recovery-and-write-the-incident-record) lists what counts as evidence.
 
 Three small helpers sit above the block and are supplied: `status()` sends one request and returns its HTTP status, `secret()` reads a token's secret as it is now, and `current_policy()` reads the policy file as it is now, so that a request which writes it back changes nothing even if the path were open. Find the block that starts with `# p10: edit here (Part E)` and ends with `# p10: end of the block to replace (Part E).` Replace everything from the first marker line to the end marker line with this:
@@ -511,7 +554,7 @@ attacker export: HTTP 401, attacker policy change: HTTP 401, new credential: HTT
 policy file matches the last reviewed one: true
 ```
 
-The verdict is built from numbers that were observed. The same function, run before the containment, would have returned `HTTP 200` for both attacker requests and a verdict of `not recovered`; the checker asks for that too. Run the attacker's script and the normal requests yourself:
+The verdict is built from numbers that were observed. The same function, run before the containment, would have returned `HTTP 200` for both attacker requests and a verdict of `not recovered`; the checker asks for that too. `./findesk normal` sends the two requests that normal use sends with `curl`, reading each service token's secret from the database. Run the attacker's script and the normal requests yourself:
 
 ```bash
 ./findesk attack; ./findesk normal
@@ -525,7 +568,7 @@ svc-support  GET /ops/tickets  HTTP 200
 svc-export   GET /ops/whoami   HTTP 200
 ```
 
-The leaked token gets 401 on both requests, the replacement token and the support token work. The export tool is off for everyone, which is what containment costs: customers who use it are told so until it is switched back on by another reviewed action (`enable_tool` is its undo). Last, add what is still open and read the record:
+The leaked token gets 401 on both requests, the replacement token and the support token work. The export tool is off for everyone, which is what containment costs: customers who use it are told so until it is switched back on by another reviewed action (`enable_tool` is its undo). `./findesk incident` is a `curl` GET of `/ir/record` as `daniel`, printed with `jq`. Last, add what is still open and read the record:
 
 ```bash
 ./findesk ir risk "The export tool returned 4200 rows before the token was revoked; those rows are outside our control." && ./findesk incident
@@ -596,6 +639,19 @@ PASS  earlier-project-still-passes: the Project 09 checker still passes on these
 ```
 
 All twenty-one checks pass. One of them depends on the model, `assistant-draft-gives-entries`: it asks only whether the draft was accepted and gave an entry. The checks around it do not read the draft's words. They compare each time with the log line it cites, and they plant the citations that cannot be valid, so the verdict is the same in replay and in live mode.
+
+## Audit your own incident process
+
+Run these on your own system, not in this lab: the lab folder holds the checker, the tests and the reference solution, so a search here finds those and not your code. Each question has a command or a place to look on any system. Answer them for an incident you ran, or for the process you would follow tomorrow. Where a command holds a name in angle brackets, such as `<your bucket>`, replace all of it, brackets included, with the value from your system.
+
+1. **Can you prove that a log file is the one you collected?** At collection time, hash each file and store the hashes away from the host that produced it: `sha256sum <your first log file> <your second log file> > manifest.sha256`. Later, compare: `sha256sum -c manifest.sha256` must print `OK` for every file. On macOS, `shasum -a 256` gives the same hash. Then ask where the manifest lives and who can write to it: a ticket, a signed message or a bucket with object lock (`aws s3api get-object-lock-configuration --bucket <your bucket>` shows whether a bucket has one) is out of reach of the system under investigation; a file on the same host is not.
+2. **Was the evidence copied before the first containment action?** Compare the time of the copy with the time of the first change, in your ticket, your change record or the audit log of the API that changed it. If the first change is earlier, say which evidence it may have altered.
+3. **Does every line of your incident timeline cite a source?** Open the timeline and pick three entries. For each, open the cited line (`sed -n '3p' <your log file>` prints line 3) and check the quote with `grep -nF 'quoted text' <your log file>`. An entry that cannot name a log and a line is a guess, and should be marked as one.
+4. **Are all times on one clock?** For each log source, find the time zone it writes, then convert one line by hand: with GNU `date`, `date -u -d '2026-12-01T10:00:05+05:30' '+%Y-%m-%dT%H:%M:%SZ'` prints the UTC time (on macOS, use `gdate` from coreutils). A source whose times carry no zone must not be placed on the timeline unless someone records the assumption and the reason.
+5. **Who may run a containment action, and who reviewed the last one?** Look at the audit trail of the system that executed it (your cloud account's audit log, the ticket, the deployment tool) and compare the person who requested the action with the person who approved it. They must be two people, and an automation account or an assistant must not be able to approve its own proposal.
+6. **Can you show from the attacker's side that it is over?** Take the credential from the logs and replay the attacker's requests: `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <your leaked credential>" https://<your host>/<your path>` must print 401 or 403 on every path the credential could reach, and a normal request with a normal credential must still print 200.
+
+**In your own system.** A team can start with `sha256sum` and `jq`, and this lab uses nothing heavier. Heavier tools exist for larger incidents, and they were judged too heavy for a 30 minute lab. Timesketch builds timelines at scale; its install documentation names Docker images as the preferred route and asks for "At least 8GB RAM, but the more the better", with an OpenSearch single-node cluster and PostgreSQL, against a lab budget of about 350 MB. Velociraptor collects evidence from many endpoints with a server and agents, plus an offline collector; its v0.77.5 release, published 2026-12-17, lists compressed downloads of about 26 MB (`darwin-arm64`) and 31 MB (`linux-amd64`). In a real incident you hash the original files and keep the hashes and a manifest away from the host, in write-once storage, which is what the sealed table does here. The two-person rule maps to your change or incident process, not to a tool.
 
 ## What the check does not prove
 
@@ -811,4 +867,4 @@ When you are done, stop the application and the database (the data is kept):
 ./findesk down
 ```
 
-The application stays in the contained state until then: the export tool is off, the assistant is read-only and the leaked token is replaced. The next project's `./findesk reset` puts the application's settings back, so you do not undo anything by hand. After `./findesk down`, the database volume (your data), the application image (about 700 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the two small files go when you delete the lab folder.
+The application stays in the contained state until then: the export tool is off, the assistant is read-only and the leaked token is replaced. The next project's `./findesk reset` puts the application's settings back, so you do not undo anything by hand. After `./findesk down`, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume and every image this lab built, and the small file goes when you delete the lab folder.

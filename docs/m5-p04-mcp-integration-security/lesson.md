@@ -63,17 +63,18 @@ The MCP specification (revision 2026-07-28, Authorization page) puts this on the
 
 RFC 8707 is the standard for **resource indicators**. The client names the server it will use the token with, in a `resource` parameter, when it asks for the token. The authorization service, which logs the user in and issues tokens, then writes that server into `aud`.
 
-Here is the check on the server, five lines:
+Here is the check on the server, six lines:
 
 ```python
 def check(token, need_scope):
-    c = jwt.decode(token, KEY, algorithms=["HS256"], audience="https://mcp.example.com")
+    key = jwks.get_signing_key_from_jwt(token).key
+    c = jwt.decode(token, key, algorithms=["RS256"], audience="https://mcp.example.com", issuer="https://auth.example.com")
     if need_scope not in c["scope"].split():
         raise PermissionError("403 insufficient_scope")
     return c["sub"]
 ```
 
-`KEY` is the key that verifies the signature, and `c` holds the decoded fields. `jwt.decode` verifies the signature, and the expiry when the token has one, and it raises an error if `aud` does not match the audience you pass in. The server answers that error with HTTP 401. The next line splits the scope string into words and answers 403 if the needed one is missing. Always pass the audience.
+`jwks` fetches the issuer's public keys (its **JWKS**), so the server holds no secret. `jwt.decode` verifies the signature, and the expiry when the token has one, and fails if `aud`, `iss` or the algorithm is not what you pass in. The server answers it with HTTP 401. The next line answers 403 if the needed scope is missing. Always pass both. Servers also publish their resource URL and trusted issuer under `/.well-known/oauth-protected-resource` (RFC 9728).
 
 ```mermaid
 flowchart LR

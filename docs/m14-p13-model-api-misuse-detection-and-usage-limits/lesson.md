@@ -128,7 +128,7 @@ Read the summary row. Nine calls passed, the three large-model attempts got `403
 - A call for a model outside the allowlist gets `403`.
 - A revoked service credential gets refused, and a new one works.
 
-The script refuses a call before it would pass the ceiling, so the total never goes over. A real gateway also caps the size of one call and counts the usage the provider reports.
+The script refuses a call that would not fit; LiteLLM, the gateway of the lab, refuses a call only when no room is left: a call that starts with some room is admitted even if larger.
 
 Now run the same tests against the weak fixes, to prove your tests catch them. Each should fail:
 

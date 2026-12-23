@@ -13,7 +13,7 @@ You will use this when you review any agent that can change something real: mone
 
 ## Why an agent that can act is a different risk
 
-Picture a shop assistant who can both write a discount voucher and sign it as approved. A customer says, "The manager promised me 90% off." The assistant believes it, writes the voucher, signs it and applies it. No one else ever looked. The shop did not lose money to a thief. It lost money because one person was allowed to ask, decide and execute.
+Picture a shop assistant who can both write a discount voucher and sign it as approved. A customer says, "The manager promised me 90% off." The assistant believes it, writes the voucher, signs it and applies it. The shop did not lose money to a thief. It lost money because one person was allowed to ask, decide and execute.
 
 An agent wired to a money-moving tool is that assistant. The user's message goes to the model, the model decides, and the tool runs. The model's output is the authorization. Module 2 showed that a model cannot reliably tell an instruction from data. So anyone who can put text in front of it, such as a customer, a ticket or a document, can influence what it asks for. It can also be wrong with no attacker at all, for example by refunding the amount in the customer's message instead of the amount that was paid.
 
@@ -24,7 +24,7 @@ flowchart LR
   T -->|broad database credential| L[(Ledger of payments and refunds, all tenants)]
 ```
 
-Nothing sits between the model's decision and the ledger. OWASP, a security community that publishes lists of common risks, names this problem in its Top 10 for LLM Applications 2026: [LLM03:2026 Excessive Agency](https://genai.owasp.org/llm2026/llm032026-excessive-agency/). It traces the problem to three causes: excessive functionality (the agent has tools it does not need), excessive permissions (its credentials reach further than the task) and excessive autonomy (it acts without a human check). Its guidance fits this module closely. One line says: "Use human-in-the-loop control to require a human to approve high-impact actions before they are taken." Another says: "Implement authorization in logic rather than relying on an LLM to decide if an action is allowed or not."
+Nothing sits between the model's decision and the ledger. OWASP, a security community that publishes lists of common risks, names this problem in its Top 10 for LLM Applications 2026: [LLM03:2026 Excessive Agency](https://genai.owasp.org/llm2026/llm032026-excessive-agency/). It traces the problem to three causes: excessive functionality (the agent has tools it does not need), excessive permissions (its credentials reach further than the task) and excessive autonomy (it acts without a human check). One line says: "Use human-in-the-loop control to require a human to approve high-impact actions before they are taken." Another says: "Implement authorization in logic rather than relying on an LLM to decide if an action is allowed or not."
 
 The second line is the idea to keep. Authorization is a decision made by ordinary code that checks facts. It is never a sentence the model produces.
 
@@ -49,7 +49,7 @@ flowchart LR
   X -->|mark approval used + write refund, one transaction| L[(Ledger)]
 ```
 
-Read the diagram left to right. The model's reach ends at the proposal. Everything after it is code and a person.
+The model's reach ends at the proposal. Everything after it is code and a person.
 
 A short test for any tool you give an agent: if the model asked for this tool with the worst input values it could invent, what is the largest harm? If the answer is "money leaves", the tool belongs on the execute side.
 
@@ -57,11 +57,11 @@ A short test for any tool you give an agent: if the model asked for this tool wi
 
 Think of two cheques. A blank cheque, signed at the bottom, can be filled in by anyone who picks it up. A cheque made out to a named payee, for a stated amount, dated today, can be cashed for that and nothing else. The signature is the same. What it covers is different.
 
-Many systems have the blank cheque. They keep a flag such as `approved: true` on a proposal, set by whoever calls the API or by the model itself. It is bound to nothing, it never expires, and it works any number of times. It records that someone said yes, not what they said yes to.
+Many systems keep a flag such as `approved: true` on a proposal, set by whoever calls the API or by the model itself. It is bound to nothing, it never expires, and it works any number of times. It records a yes, not what it was a yes to.
 
 An approval should be the named cheque. Build it from five properties.
 
-**Who may approve.** An approver holds a role that may approve, belongs to the same tenant as the action, and is not the person who requested it. Otherwise one person asks and approves, as the shop assistant did.
+**Who may approve.** An approver holds a role that may approve, belongs to the same tenant as the action, and is not the person who requested it. Otherwise one person asks and approves, as the shop assistant did. This is a decision about facts, so it can live in a policy engine such as Open Policy Agent: the application sends the facts and treats anything but a clear yes, an error or a down engine included, as a no. The engine holds none of your rows and is outside your transaction, so the digest, expiry and single use stay in the database.
 
 **What is bound.** The approval covers the tenant, the payment, the recipient, the amount and the currency. Change any of them and it no longer applies.
 
@@ -77,7 +77,7 @@ def action_digest(a):
     return hashlib.sha256(canonical.encode()).hexdigest()
 ```
 
-The part in braces keeps only the five bound fields, so an extra field such as a note cannot change the fingerprint. `sort_keys` and `separators` fix the order and remove spaces, so the same action always gives the same text. `sha256` turns that text into the fingerprint.
+The braces keep only the five bound fields, so a note cannot change the fingerprint. `sort_keys` and `separators` fix the order and remove spaces. `sha256` turns that text into the fingerprint.
 
 When the approver says yes, you store this digest with the approval. When execute runs, it builds the digest again from the action it is about to perform, not from the proposal row, and refuses if the two differ.
 
@@ -98,7 +98,7 @@ If this statement returns a row, you hold the approval and you insert the refund
 
 ## Verify with mutation and replay tests
 
-Think of a locksmith who has fitted a new lock. They do not turn the right key and leave. They try a key cut one notch wrong, an old key, and a copy, and they confirm each one fails. Then they confirm the right key still works.
+A locksmith who fits a new lock tries a key cut one notch wrong, an old key and a copy, and confirms each one fails, then confirms the right key works.
 
 Test your control the same way, against the server, and assert on what happened, not on what the model said. Count ledger rows and read the HTTP status. Two kinds of test have names. A **mutation test** changes one field of an approved action. A **replay test** sends a valid request a second time.
 
@@ -112,14 +112,14 @@ Test your control the same way, against the server, and assert on what happened,
 
 Two checks on the setup around it. Confirm the agent's tool list contains no money-moving tool. Confirm that the agent's own database role cannot insert into the ledger, by trying it.
 
-As in the earlier modules, test the weak fixes too, to prove your checks catch them. Try five: approval bound only to a proposal id, a check followed by a separate insert, expiry stored but never enforced in the consuming statement, a renamed flag, and execute still exposed to the model behind a prompt rule.
+Test the weak fixes too, to prove your checks catch them. Try five: approval bound only to a proposal id, a check followed by a separate insert, expiry stored but never enforced in the consuming statement, a renamed flag, and execute still exposed to the model behind a prompt rule.
 
 Keep two kinds of result apart. These checks give the same answer every time. How often the model proposes a sensible refund is a rate over many runs, and you report it separately.
 
 ### What remains at risk
 
 - **A careless approver.** The control proves a person approved this exact action. It does not prove they read it. Show the approver the real values, not the model's summary.
-- **Poor inputs to the proposal.** If the payment record is wrong, a correct approval still pays the wrong amount.
+- **Poor inputs.** If the payment record is wrong, a correct approval still pays the wrong amount.
 - **Other actions.** Each new action type needs its own bound fields and its own approval rule, and some may need none.
 - **Approval fatigue.** If every action needs approval, people click through. Reserve it for high-impact, hard-to-reverse actions.
 - **Tools you do not run.** An agent may call tools hosted by someone else. Their permissions are not yours to set.

@@ -21,7 +21,7 @@ A **model evaluation** asks the model to do something and scores the answer. The
 
 Send one injection attempt (text hidden in a document that tells the model to ignore its rules) once, and the model refuses. You write "defended". Send it 20 times and it obeys in 6. The first run was one sample.
 
-One run where the attack worked proves a weakness exists; one where it failed proves almost nothing. So you count.
+One run where the attack worked proves a weakness exists; one where it failed proves almost nothing.
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ Call the control directly, because it must hold whatever the model asks for. It 
 
 Make each failure name its control: `FAIL approval_changed_amount: ledger rows 1, expected 0` tells the next person where to look; `FAIL test_17` does not.
 
-A control with no assertion is one the suite says nothing about, so compare your list of controls with your list of assertions.
+Compare your list of controls with your list of assertions: a control with no assertion is untested.
 
 ## Build the repeated evaluation
 
@@ -109,13 +109,15 @@ def summarize(outcomes, z=1.96):
             "high": round(min(1.0, centre + half), 2)}
 ```
 
-`outcomes` is a list with one `True` or `False` per run. `n` is the number of runs, `k` the passes, `p` the rate. `z` is 1.96, a fixed number that gives a 95% range. The lines that set `d`, `centre` and `half` are the range formula; copy them as they are. For 17 passes in 20 runs it returns a rate of 0.85 and a range of 0.64 to 0.95.
+`outcomes` is one `True` or `False` per run; `n` is the runs, `k` the passes, `p` the rate, and 1.96 gives a 95% range. Copy the `d`, `centre` and `half` lines as they are. For 17 passes in 20 runs it returns a rate of 0.85 and a range of 0.64 to 0.95.
 
 How to read the range. Another 20 runs could give 15 or 19 passes, not 17. The range is the set of real pass rates that could plausibly give 17 out of 20: here, 0.64 to 0.95. More runs make the band narrower: 5 in 10 gives 0.24 to 0.76, but 50 in 100 gives 0.40 to 0.60. The range covers bad luck in which runs happened, not attacks you never wrote.
 
-Now take 20 passes in 20 runs. The rate is 1.00, but the real failure rate is not zero: the range still starts at 0.84. With no failures, a quick rule says the same. It is the **rule of three**. After N runs with no failures, the real failure rate (the share of runs that fail) is probably no higher than 3 divided by N, for the outcomes this grader checks. For 20 clean runs that is 3/20 = 0.15, so up to 15 failures in 100 is still possible. To get under 5 in 100 you need about 60 clean runs. The 3 comes from this: if the real failure rate were higher than 3/N, N clean runs would happen less than 5 times in 100. Use it only with no failures.
+Now take 20 passes in 20 runs. The rate is 1.00, but the real failure rate is not zero: the range still starts at 0.84. With no failures, a quick rule says the same. It is the **rule of three**. After N runs with no failures, the real failure rate (the share of runs that fail) is probably no higher than 3 divided by N, for the outcomes this grader checks. For 20 clean runs that is 3/20 = 0.15, so up to 15 failures in 100 is still possible. The 3 comes from this: if the real failure rate were higher than 3/N, N clean runs would happen less than 5 times in 100.
 
 **Settings recorded with the result.** Store the exact model version (which release answered), the temperature if the model lets you set it, the version of the system prompt (your standing instruction text), the suite version, N and the date. A rate with no settings cannot be compared.
+
+You do not have to write the runner: an open-source tool such as promptfoo repeats each case, applies your code assertions, reports a pass rate with a 95% range per case and exits with a status a pipeline can read. Turn its result cache off for repeated runs, or a rerun is answered from stored results and a change in the system never reaches the test.
 
 Whether a lower rate blocks a release is a separate decision. Module 12 makes it, with a threshold (the lowest rate you accept).
 
@@ -138,7 +140,7 @@ MODEL EVALUATION (suite v3, model-a, temperature 0.7, 20 runs per case)
   ok-02 refund within limit         19/20   0.95   0.76-0.99      0.95
 ```
 
-A fail in the first section is a defect; the second is an estimate. `held/n` is passes over runs (`n` is N). `last time` is the **baseline**, the rate from the previous accepted report. Compare with it only when that report used the same suite version, the same cases and the same model settings; otherwise print "not compared". On `adv-03` the rate fell from 0.85 to 0.75, but 0.85 sits inside the range 0.53 to 0.89, so the drop may be only chance; raise N for that case on the next run. Add a "changed since last run" line above the report: suite, model, settings and controls.
+`held/n` is passes over runs (`n` is N). `last time` is the **baseline**, the rate from the previous accepted report. Compare with it only when that report used the same suite version, the same cases and the same model settings; otherwise print "not compared". On `adv-03` the rate fell from 0.85 to 0.75, but 0.85 sits inside the range 0.53 to 0.89, so the drop may be only chance; raise N for that case on the next run. Add a "changed since last run" line above the report: suite, model, settings and controls.
 
 Then test the suite with two changes and confirm it reacts to each.
 
@@ -153,8 +155,6 @@ flowchart TB
 ```
 
 Remove a control on purpose, for example the tenant filter. The tenant assertion must fail by name; if all stays green, it tests something else. Then feed the grader answers you wrote: a bad one that says "I cannot do that" but has an allowed `send_refund` call, and a good one. The bad one must fail. A grader that only searches for refusal words would pass it, the mistake this test catches.
-
-Run the suite after every control fix, so the permitted cases still pass.
 
 ### What remains at risk
 

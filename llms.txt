@@ -44,7 +44,7 @@
 ## M9 · Repeatable AI Security Evaluations: Repeatable AI Security Evaluations
 
 - [Lesson: Repeatable AI Security Evaluations](https://schoolofdevops.github.io/322-aisec-site/docs/m9-p08-repeatable-ai-security-evaluations/lesson.md)
-- [Build a repeatable evaluation suite for an AI assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m9-p08-repeatable-ai-security-evaluations/lab.md)
+- [Build a repeatable evaluation suite for an AI assistant with promptfoo](https://schoolofdevops.github.io/322-aisec-site/docs/m9-p08-repeatable-ai-security-evaluations/lab.md)
 ## M10 · Security Alert Triage with a Constrained AI Assistant: Security Alert Triage with a Constrained AI Assistant
 
 - [Lesson: Security Alert Triage with a Constrained AI Assistant](https://schoolofdevops.github.io/322-aisec-site/docs/m10-p09-alert-triage-with-a-constrained-ai-assistant/lesson.md)

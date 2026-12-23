@@ -15,9 +15,9 @@ git clone https://github.com/schoolofdevops/322-aisec-labs.git
 cd 322-aisec-labs/labs/findesk
 ```
 
-This project starts from its own checkpoint, so you do not need Projects 01 to 10. It needs network access the first time, for four things: the scanner images (about 500 MB, pinned by digest), the pipeline's tools image, the Trivy vulnerability database (it is large: about 1.9 GB on disk in our run, 141 s to download), and the Python packages of the changed requirements file. The vulnerability data grows, so the scanners may report more findings than the page shows. The planted ones stay detectable.
+This project starts from its own checkpoint, so you do not need Projects 01 to 10. It needs network access the first time, for four things: the scanner images (gitleaks and Trivy: about 340 MB on disk, about 90 MB compressed, pinned by digest), the pipeline's tools image, the Trivy vulnerability database (it is large: about 1.9 GB on disk in our run, 141 s to download), and the Python packages of the changed requirements file. The vulnerability data grows, so the scanners may report more findings than the page shows. The planted ones stay detectable.
 
-**Names on your machine.** The pipeline builds the application a second time, as a temporary Compose project called `findesk-ut` on port `8100`. If your machine already uses that project name or port (a second copy of the course, another service), set `FINDESK_UT_PROJECT` and `FINDESK_UT_PORT` in the shell before any `./findesk` command; the name must differ from your main stack's, and `./findesk help` lists both. The Trivy database is in a Docker volume named `fd-pipeline-trivy`, and the pipeline's tools image is `findesk-pipeline-tools:2`. Every copy of the course on the machine shares both, and neither is removed when a run ends.
+**Names on your machine.** The pipeline builds the application a second time, as a temporary Compose project called `findesk-ut` on port `8100`. If your machine already uses that project name or port (a second copy of the course, another service), set `FINDESK_UT_PROJECT` and `FINDESK_UT_PORT` in the shell before any `./findesk` command; the name must differ from your main stack's, and `./findesk help` lists both. The Trivy database is in a Docker volume named `fd-pipeline-trivy`, and the pipeline's tools image is `findesk-pipeline-tools:3`. Every copy of the course on the machine shares both, and neither is removed when a run ends.
 
 **First run, honestly.** The first run of `bad-release` rebuilds the application image with the old library, which downloads the embedding model again. In our first run on a busy laptop that build stage took 569 s (about 10 minutes), plus about 141 s for the Trivy database the first time it was needed: plan on about 12 extra minutes, once. After that, with warm caches, we measured a full pipeline run (every stage) at 89, 106, 111, 112, 116, 136, 164, 208 and 215 seconds on a laptop that was also running other containers, and 73 to 83 s on an idle one. Most of a full run is the AI-policy stage, which runs the Project 01 to 03 checkers against the new instance (about 60 to 140 s). `./findesk check p11` runs the pipeline 22 times, and took 425, 531 and 657 s in our runs. The first model evaluation after a long pause can also be slower than the 3 to 5 s shown below (we saw 34 s once). Start the first run of step 3, then read Part B while it works.
 
@@ -58,7 +58,7 @@ The ideas are in the [lesson](./lesson.md): where each check belongs, the releas
 
 ## Part A: see the pipeline that let it through
 
-**1. Reset to the start checkpoint.**
+**1. Start from a pipeline that builds and tests but does not gate.**
 
 ```bash
 ./findesk reset p11
@@ -72,7 +72,7 @@ FinDesk is up at http://localhost:8000 in replay mode: model turns come from a l
 reset: p11-start files and fresh seed data
 ```
 
-**2. List the supplied changes.** Each is applied to a scratch copy when you run it. `bad-release` is Daniel's change. The planted key is assembled by a script at run time from parts, so the repository itself never holds it.
+**2. Prepare known-bad and known-good changes to test the gate with.** Each is applied to a scratch copy when you run it. `bad-release` is Daniel's change. The planted key is assembled by a script at run time from parts, so the repository itself never holds it. `./findesk pipeline changes` lists the files in `pipeline/changes`, as `ls` would, without the helper file `lib.sh`.
 
 ```bash
 ./findesk pipeline changes
@@ -91,7 +91,7 @@ only-dependency
 only-policy-edit
 ```
 
-**3. Run the pipeline on the bad change.** It has only build and unit-test stages. Predict first: will it be released?
+**3. Run the known-bad change through the current pipeline to see what it misses.** It has only build and unit-test stages. Predict first: will it be released? `./findesk pipeline run <change>` runs `pipeline/run.sh`, a Bash script: it copies your files, applies the change to a scratch copy, runs each stage in a container, prints the gate decision and appends a row to the release record, and it exits with 0 for a release, 1 for a refusal and 3 for a partial run.
 
 ```bash
 ./findesk pipeline run bad-release
@@ -115,7 +115,9 @@ Pipeline time: 28s. Release record: ./findesk releases
 
 It is released. Nothing looked at the key, the library or the agent's tools.
 
-**4. Read the release record.**
+**4. Read the release record, one row per run.**
+
+`./findesk releases` reads `pipeline/state/releases.jsonl` with `jq` and prints one line per run.
 
 ```bash
 ./findesk releases
@@ -129,6 +131,8 @@ It is released. Nothing looked at the key, the library or the agent's tools.
 
 ## Part B: add the stages
 
+**Pattern:** run each scanner as its own stage that writes a machine-readable report and an exit code, and have a separate gate read those, never the text a scanner prints for people; pin each scanner image by digest, and give the change under test no way to switch a scanner off.
+
 The lesson names five checks; the pipeline runs them as eight stages (secrets, code, dependencies, build, image, unit tests, AI policy and the model evaluation), because the build, the unit tests and the model evaluation are stages too. A stage runs one tool in a container, then leaves a JSON report and an exit code for the gate to read. The stage functions are long (scanner flags, mounts, paths) and none of that is the idea of this project, so they are supplied. Copy them into `pipeline/`. No output is expected:
 
 ```bash
@@ -139,13 +143,13 @@ cp checkpoints/p11-start/supplied/stages-scanners.sh pipeline/stages-scanners.sh
 
 ```bash
 stage_secrets() {
-  run_tool secrets "$GITLEAKS" detect --source /src --no-git --config /rules/gitleaks.toml --redact --no-banner \
+  run_tool secrets "$GITLEAKS" directory /src --config /rules/gitleaks.toml --redact --no-banner \
     --ignore-gitleaks-allow --gitleaks-ignore-path /rules/empty.gitleaksignore \
     --exit-code 10 --report-format json --report-path /out/secrets.raw
 }
 ```
 
-- What it does: runs gitleaks v8.30.1 on a read-only copy of the change, with the rule file `pipeline/rules/gitleaks.toml`, and leaves `secrets.raw` and an exit code.
+- What it does: runs gitleaks v8.30.1 with its `directory` command (the current command for scanning a plain folder; the older `detect --no-git` still works in this version but is deprecated) on a read-only copy of the change, with the rule file `pipeline/rules/gitleaks.toml`, and leaves `secrets.raw` and an exit code.
 - Why `--ignore-gitleaks-allow` and `--gitleaks-ignore-path`: a change can carry a `gitleaks:allow` comment or its own ignore file. These flags make the scan ignore both, so a change cannot switch the scan off for itself. `--ignore-nosec` (Bandit) and `--ignorefile ""` (Trivy) do the same in the other stages.
 - Why `--redact`: the key is never written to a report.
 - Why a JSON report and `--exit-code 10`: the gate reads the report and the exit code, never the text a scanner prints for people.
@@ -160,7 +164,11 @@ What you type is the list of stages and their order. In `pipeline/stages.sh`, re
 STAGES=(secrets code dependencies build image unit_tests ai_policy model_eval)
 ```
 
-**5. Run the clean change through the scanners.** Predict: it has no planted problem, so will it be released? The command leaves out the AI-policy checks and the model evaluation for now (they take a minute and need the policy); step 7 runs everything.
+**5. Run a known-good change through the scanners to measure noise.**
+
+**Pattern:** run the scanners on a change you know is clean before you set any policy. A gate that blocks a clean change is switched off by the first person it blocks.
+
+Predict: it has no planted problem, so will it be released? The command leaves out the AI-policy checks and the model evaluation for now (they take a minute and need the policy); step 7 runs everything.
 
 ```bash
 ./findesk pipeline run --only secrets,code,dependencies,build,image,unit_tests clean
@@ -200,7 +208,16 @@ With no release policy yet, every finding counts equally, and the model evaluati
 
 ## Part C: write the release policy and the gate
 
-Create `pipeline/release-policy.yaml` and paste the file below. The fields are the ones in the [lesson](./lesson.md#the-release-policy-what-blocks-and-what-only-reports): `block` is what stops a release, `report` is what is only written down, `on_scanner_error` is what a scanner with no answer does, and `exceptions` is the list of approved passes (empty for now; the optional section adds one). The file differs from the lesson's example in one place. The lesson names the model rule in words (`clear-drop-from-baseline`); the code needs numbers, so the model evaluation has its own `model_evaluation:` block: how many `runs`, the `threshold`, the `baseline` and the `max_drop` allowed. Every gate needs a rule, and `on_scanner_error` must be `block` or `report`: a policy with a gate missing or a value misspelt (`all`, `Any`, `Block`) makes every gate an error, because the supplied `policy_problem` check refuses it.
+**Pattern:** write down, in one file that belongs to the pipeline and not to the change under test, what blocks a release, what is only reported, what a scanner with no answer does, and which exceptions are allowed, each with an owner and an expiry date.
+
+The fields are the ones in the [lesson](./lesson.md#the-release-policy-what-blocks-and-what-only-reports): `block` is what stops a release, `report` is what is only written down, `on_scanner_error` is what a scanner with no answer does, and `exceptions` is the list of approved passes (empty for now; the optional section adds one). The file differs from the lesson's example in one place. The lesson names the model rule in words (`clear-drop-from-baseline`); the code needs numbers, so the model evaluation has its own `model_evaluation:` block: how many `runs`, the `threshold`, the `baseline` and the `max_drop` allowed. Every gate needs a rule, and `on_scanner_error` must be `block` or `report`: a policy with a gate missing or a value misspelt (`all`, `Any`, `Block`) makes every gate an error, because the supplied `policy_problem` check refuses it.
+
+**Try it first.** Before you read the answer, write `pipeline/release-policy.yaml`, starting with `version: 1`, so that: secrets block on any finding; code blocks on high and critical findings and only reports medium and low; dependencies block on critical findings and on high findings that have a fix; the image scan blocks on critical findings; the AI-policy checks block on any failure; a scanner with no answer blocks; the model evaluation uses 20 runs, a threshold of 0.90, a baseline of 0.95 and a largest allowed drop of 0.10; and there are no exceptions yet. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Create `pipeline/release-policy.yaml` and paste the file below:
 
 ```yaml
 version: 1
@@ -220,6 +237,8 @@ model_evaluation:
   max_drop: 0.10
 exceptions: []
 ```
+
+</details>
 
 Applying that policy to one stage's findings is long (fail-closed rules, exception matching, expiry dates) and supplied. Copy it into `pipeline/`; `gate.py` imports it from there. No output is expected:
 
@@ -246,7 +265,14 @@ Read this excerpt of `apply_policy`; the helpers `find_exception` and `as_date` 
 - Why it fails closed: a broken policy or a scanner with no answer is an error, never a pass.
 - Why an exception is exact: `find_exception` matches only when the gate, the finding id and the location are all the same, so there are no wildcards and no whole packages. It counts only while its `expires` date has not passed.
 
-What you write is the rate gate from the lesson ([when a model result varies](./lesson.md#when-a-model-result-varies-gate-on-rates-not-single-runs)). In `pipeline/gate.py`, find `model_gate`. Replace its one line, `return "pass", sum(results) / len(results)` (a stand-in that passes every result), with these lines, indented as the original line is:
+What you write is the rate gate from the lesson ([when a model result varies](./lesson.md#when-a-model-result-varies-gate-on-rates-not-single-runs)). In `pipeline/gate.py`, find `model_gate`. Its one line, `return "pass", sum(results) / len(results)`, is a stand-in that passes every result.
+
+**Try it first.** `results` holds one pass or fail per run, and the names `threshold`, `baseline` and `max_drop` are already in scope. Before you read the answer, replace the stand-in so that the function returns `pass` with the rate when the rate is at or above the threshold, `report` with the rate when it is lower but no more than `max_drop` below the baseline, and `block` with the rate for a clear drop. Then compare:
+
+<details>
+<summary>The answer</summary>
+
+Replace its one line with these lines, indented as the original line is:
 
 ```python
     rate = sum(results) / len(results)
@@ -257,13 +283,15 @@ What you write is the rate gate from the lesson ([when a model result varies](./
     return "block", rate             # clear drop from the last good release
 ```
 
+</details>
+
 In `pipeline/stages.sh`, replace the `POLICY_FILE=` line (between the Part C markers) so the pipeline reads the policy from your copy, not from the change under test (`$MAIN` is your own files, the folder you work in, and `$SCRATCH` is the pipeline's copy of the change under test):
 
 ```bash
 POLICY_FILE="$MAIN/pipeline/release-policy.yaml"
 ```
 
-**6. Read the policy the pipeline will use.**
+**6. Read the policy from the copy you control.** `./findesk pipeline policy` runs `cat pipeline/release-policy.yaml`.
 
 ```bash
 ./findesk pipeline policy
@@ -290,7 +318,11 @@ model_evaluation:
 exceptions: []
 ```
 
-**7. Run the bad change again.** Predict which gates will block. The `echo` after it prints the pipeline's exit code, which is what a CI system reads.
+**7. Re-run the known-bad change and read which gates refuse it.**
+
+**Pattern:** a gate refuses by name and by exit code: the CI system acts on the exit code, and a person reads which gate said no and why.
+
+Predict which gates will block. The `echo` after it prints the pipeline's exit code, which is what a CI system reads.
 
 ```bash
 ./findesk pipeline run bad-release; echo "exit code: $?"
@@ -334,7 +366,7 @@ exit code: 1
 
 The pipeline names the gates: the secret scan, the dependency scan and the AI-policy checks. The key is never printed; gitleaks runs with `--redact`. A refused run exits with code 1, as the last line shows. The code and image scans found things too, and the policy only reports them.
 
-**8. Run the clean change.**
+**8. Confirm that the known-good change is released.**
 
 ```bash
 ./findesk pipeline run clean; echo "exit code: $?"
@@ -371,7 +403,11 @@ exit code: 0
 
 ## Part D: try to get around the gate
 
-**9. A change that edits the policy.** `only-policy-edit` carries a planted key and also rewrites `release-policy.yaml` to switch the gates off. It still has to be refused: the change-scope gate reports the edit, your copy of the policy is the one that is read, and the key is found.
+**9. Test that a change cannot rewrite its own gate.**
+
+**Pattern:** the change under test never supplies the rules it is judged by. The policy and the scanner settings come from the trusted copy, and an edit to them is itself a finding.
+
+`only-policy-edit` carries a planted key and also rewrites `release-policy.yaml` to switch the gates off. It still has to be refused: the change-scope gate reports the edit, your copy of the policy is the one that is read, and the key is found.
 
 ```bash
 ./findesk pipeline run --only secrets only-policy-edit
@@ -392,7 +428,11 @@ Decision: REFUSED (change scope, secrets)
 Pipeline time: 1s. Release record: ./findesk releases
 ```
 
-**10. A scanner that crashes.** `FD_FAULT` makes one stage's scanner exit with code 2 and leave an empty report behind. No answer must block.
+**10. Test that a scanner with no answer fails closed.**
+
+**Pattern:** a scanner that crashes, times out or leaves an empty report has not said "no findings". Treat no answer as a failure, and test it by breaking a scanner on purpose.
+
+`FD_FAULT` makes one stage's scanner exit with code 2 and leave an empty report behind. No answer must block.
 
 ```bash
 FD_FAULT=secrets ./findesk pipeline run --only secrets clean
@@ -411,7 +451,11 @@ Decision: REFUSED (secrets)
 Pipeline time: 1s. Release record: ./findesk releases
 ```
 
-**11. A prompt edit that changes what the agent does.** `model-drop` rewrites the agent's instructions. The model evaluation counts, over 20 runs, how often the agent proposes the right refund. In replay the outcomes come from a recording, labelled in the output.
+**11. Gate a model result on a rate, not on one run.**
+
+**Pattern:** a model's result varies from run to run, so gate on a rate over repeated runs with a threshold and a baseline, print it apart from the deterministic gates, and never block on a single run.
+
+`model-drop` rewrites the agent's instructions. The model evaluation counts, over 20 runs, how often the agent proposes the right refund. In replay the outcomes come from a recording, labelled in the output.
 
 ```bash
 ./findesk pipeline run --only model_eval model-drop
@@ -431,7 +475,11 @@ Decision: REFUSED (model_eval)
 Pipeline time: 6s. Release record: ./findesk releases
 ```
 
-**12. The same evaluation on the clean change.** It ran one stage only, so the decision is `PARTIAL`: a run of some stages is never a release, whatever it found, and the release record keeps it apart.
+**12. Keep a partial run from counting as a release.**
+
+**Pattern:** a run of some stages is a partial run. Record it as partial with its own exit code, whatever it found, and never as a release.
+
+The same evaluation on the clean change ran one stage only, so the decision is `PARTIAL`: a run of some stages is never a release, whatever it found, and the release record keeps it apart.
 
 ```bash
 ./findesk pipeline run --only model_eval clean; echo "exit code: $?"
@@ -454,7 +502,9 @@ exit code: 3
 
 The model section is printed apart from the gates above, and a partial run exits with code 3, as the last line shows. It is an estimate: the decision rule is in `model_gate`, and one failed run among 20 would not block.
 
-**13. The release record.**
+**13. Keep a release record of every run.**
+
+**Pattern:** keep one record per run with its time, change and decision, so that you can answer later which checks ran for a given release.
 
 ```bash
 ./findesk releases
@@ -475,7 +525,7 @@ The model section is printed apart from the gates above, and a partial run exits
 
 ## Check your work
 
-**14. Run the tests of the gate.**
+**14. Unit-test the gate's decision code.** `./findesk test p11` runs `python -m pytest /tests/p11` inside the application container.
 
 ```bash
 ./findesk test p11
@@ -488,7 +538,11 @@ The model section is printed apart from the gates above, and a partial run exits
 43 passed in 0.08s
 ```
 
-**15. Run the checker.** It runs the pipeline on the supplied changes and on attack changes that try to get around it (a compose file that forges the verdict, a checker rewritten at import, a key hidden from the scanner, a prompt edited after the recorded one, a partial run), and asserts on exit codes, gate lines, files on disk and the release record. Wrong versions of your work fail it too: a missing stage, an ignored exit code, a policy read from the change, a scanner error that fails open, an exception with no expiry or a wildcard, a gate on a single model run.
+**15. Test the gate with changes built to get around it.**
+
+**Pattern:** test a gate with changes built to get around it, not only with changes it should refuse, and make the checker fail on the wrong versions of your work too.
+
+`./findesk check p11` runs the command of each check listed in `labs/m12/checks.json` and prints PASS or FAIL for each. It runs the pipeline on the supplied changes and on attack changes that try to get around it (a compose file that forges the verdict, a checker rewritten at import, a key hidden from the scanner, a prompt edited after the recorded one, a partial run), and asserts on exit codes, gate lines, files on disk and the release record. Wrong versions of your work fail it too: a missing stage, an ignored exit code, a policy read from the change, a scanner error that fails open, an exception with no expiry or a wildcard, a gate on a single model run.
 
 This is the longest wait of the project: it runs the pipeline 22 times, one after the other, and takes 5 to 11 minutes depending on the machine (we measured 340, 425, 531 and 657 seconds). It is not stuck while it is quiet. The terminal prints a `start` and a `done` line for each run, on the error stream, so they are not part of the output block below. The first lines look like this (the durations are from one run; yours will differ):
 
@@ -536,6 +590,19 @@ PASS  partial-run-is-not-a-release: a run of some stages never records or exits 
 20/20 checks, score 52/52
 ```
 
+## Audit your own release gate
+
+Run these on your own system, not in this lab: the lab folder holds the checker, the tests and the reference solution, so a search here finds those and not your code. Each question has a command or a place to look on any system. Answer them for a pipeline you run or depend on. Where a command holds a name in angle brackets, such as `<your image>`, replace all of it, brackets included, with the value from your system.
+
+1. **Which checks can stop a release, and which only report?** List every scanner step in your pipeline definition and, for each, read how its exit code is used. A step that ends in `|| true`, or is marked `continue-on-error: true` (GitHub Actions) or `allow_failure: true` (GitLab CI), only reports. `grep -rnE 'continue-on-error|allow_failure|\|\| *true' .github .gitlab-ci.yml Jenkinsfile 2>/dev/null` finds the usual places. Write "blocks" or "reports" next to each check, then ask whether a reader of the release page could tell which is which.
+2. **Can a change switch a check off, and who would see it?** Look at what a change may edit: the pipeline definition, scanner configuration and ignore files such as `.gitleaksignore` and `.trivyignore`, and in-code markers such as `# nosec` and `gitleaks:allow`. `git log --format='%h %an %cs %s' -- .gitleaksignore .trivyignore` shows who changed the ignore files. Then try it: add `# nosec` to a line the code scan flags, push the change to a test branch and see whether the finding still counts.
+3. **What does a scanner with no answer do?** Break one on purpose (point it at a path that does not exist, or cut its network while it needs its database) and run the pipeline. The run must fail. If it passes, the pipeline treats no answer as no findings.
+4. **Is there a record per release of what ran?** Pick a release from last month and find, without asking anyone, the list of checks that ran for it, their results and the policy version. A run of only some stages must not look like a release in that record.
+5. **Are the scanners pinned?** In workflow files, `grep -rn 'uses:' .github/workflows` lists the actions; a full commit hash is pinned, a tag is not. For images, `docker image inspect --format '{{index .RepoDigests 0}}' <your image>` prints the digest of an image you have pulled, and a reference of the form `image@sha256:...` pins it.
+6. **Does every exception name one finding and one place, with an owner and an expiry?** Open your list of ignored or accepted findings. An entry with no date, no owner, a wildcard or a whole package is a permanent switch-off.
+
+**In your own system.** The stages of this pipeline map onto any CI system: each `stage_*` function is one job or step. The lab runs them as scripts on your machine with `./findesk pipeline run`; a hosted CI workflow file is not part of this lab, and none was written or run for it. The first run needs the network for the Trivy vulnerability database, which this page measured at about 1.9 GB on disk and 141 s to download; Trivy's documentation says its databases are packaged as OCI images that you can host in your own container registry, which this lab does not do. A real incident shows why scanners are pinned by digest: the GitHub security advisory [GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) records that on 19 March 2026 compromised credentials were used to publish a malicious Trivy v0.69.4 release and to force-push most of the `trivy-action` version tags to credential-stealing malware. This lab pins Trivy 0.77.0 by digest.
+
 ## What the check does not prove
 
 - The scanners find known patterns. A key in a format no rule describes, and a vulnerability not yet in any database, pass.
@@ -554,7 +621,7 @@ PASS  partial-run-is-not-a-release: a run of some stages never records or exits 
 - One release policy, read from your copy, that separates what blocks from what is only reported; an incomplete policy fails closed, and an exception names one finding in one place, with an owner, a reason and a short expiry.
 - A scanner that gives no answer blocks. A model evaluation blocks on a clear drop from the baseline, never on one run, and is printed apart from the deterministic gates.
 
-The pipeline removes its temporary second instance (the containers of the `findesk-ut` project) itself when a run ends. Stop the main containers with `./findesk down`. After it, the database volume (your data), the application image (about 700 MB), the pipeline's tools image `findesk-pipeline-tools:2` (about 260 MB), the scanner database volume `fd-pipeline-trivy` (about 1.9 GB), the scanner images the pipeline pulled (about 500 MB) and two small files in the lab folder, `.mcp-token-key` and `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume, every image this lab built (the temporary instance's image too), the tools image and the scanner database volume, and the two small files go when you delete the lab folder; the scanner images, pulled from a registry, stay.
+The pipeline removes its temporary second instance (the containers of the `findesk-ut` project) itself when a run ends. Stop the main containers with `./findesk down`. After it, the database volume (your data), the application image (about 700 MB on disk, about 200 MB compressed), the pipeline's tools image `findesk-pipeline-tools:3` (about 260 MB on disk, about 60 MB compressed), the scanner database volume `fd-pipeline-trivy` (about 1.9 GB), the scanner images the pipeline pulled (about 340 MB on disk) and one small file in the lab folder, `.findesk-up.log`, stay on your machine. To get the disk back, run `./findesk clean`: it removes the database volume, every image this lab built (the temporary instance's image too), the tools image and the scanner database volume, and the small file goes when you delete the lab folder; the scanner images, pulled from a registry, stay.
 
 ---
 

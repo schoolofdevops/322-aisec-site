@@ -5,7 +5,7 @@
 
 <Slides src="decks/m13-concepts.html" title="M13 — Runtime Hardening on Docker and Kubernetes" />
 
-Module 12 made the pipeline decide what may ship. This module limits what the application can do once it is running. Module 5 did this for one local tool process. Here you apply the same ideas to a whole application.
+Module 12 made the pipeline decide what may ship. This module limits what the application can do once it is running. Module 5 did this for one tool process; here it is a whole application.
 
 Two terms first. A **workload** is one running piece of your application, such as the API, the retrieval service or the model gateway (the one service that sends requests to the model API). In Kubernetes a workload runs as one or more pods. A **Linux capability** is one slice of the powers of **root**, the all-powerful administrator user, such as changing network settings or loading code into the kernel (the core of the operating system).
 
@@ -154,6 +154,8 @@ A policy only counts when something enforces it. Kubernetes says: "Creating a Ne
 
 Test from inside the pods. Judge by an exit code (the number a command returns: 0 is success, anything else is failure) or by a refusal, never by reading the YAML.
 
+A **manifest linter** such as kube-linter reads the YAML before deployment and catches a root user or a missing limit. It sees only what it has checks for, so a clean lint is a first gate, not a test.
+
 - **Allowed path works.** From the API pod, open a TCP connection to the database on 5432. Exit code 0.
 - **Blocked paths fail.** From the retrieval pod, the same command to the database must fail (use a short timeout; a blocked connection usually times out), and so must a connection to an outside address.
 - **Privilege checks.** Run `id` in the container: the user is 10001, not root. Try to write a file outside `/tmp`: refused with "Read-only file system". Read the `CapEff` line (the capabilities in use) in `/proc/self/status`: it is all zeros.
@@ -166,7 +168,6 @@ Then test the weak fixes, to prove your checks catch them.
 - An **allow-all egress** policy left in beside the default deny. Policies add up, so everything is allowed again. The blocked-path test fails.
 - One **privileged sidecar** (a helper container in the same pod) left in. Hardening on the main container does not cover it. The Pod Security refusal test fails, or the capability check on that container does.
 - A token still mounted because the setting was put on a different ServiceAccount. The identity test fails.
-- A note in the design document that says "do not call the database from here". It is a request, not a control.
 
 These tests show the controls are enforced, not that the application is safe.
 
