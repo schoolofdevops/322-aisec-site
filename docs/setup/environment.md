@@ -2,7 +2,7 @@
 
 This page takes you from a bare machine to a fully verified lab environment. Install in the order given,
 then run the verification probe at the end. When every probe command passes, you are lab-ready. Every lab
-in this course was validated against exactly this toolchain.
+in this course was validated against exactly this toolchain, on macOS with Apple Silicon. Linux and Windows (WSL 2) are expected to work with the same commands but were not validated (see [Troubleshooting](#troubleshooting)).
 
 ## The toolchain at a glance
 
@@ -209,44 +209,80 @@ After `./findesk down`, the database volume (your data), the application image (
 
 ## Troubleshooting
 
-These are the failures learners actually hit. Check here before asking for help.
+These are the failures this lab environment can produce, taken from the validation runs and from the messages `./findesk` itself prints. Check here before asking for help.
 
-:::warning[Editor / file-watcher: "too many open files" (ENOSPC / inotify)]
+:::note[Platform the labs were validated on]
 
-On Linux (and WSL2), running the site's dev server or any file-watching tool can exhaust the kernel's
-inotify watch limit, failing with `ENOSPC: System limit for number of file watchers reached`. Raise it:
-
-```bash
-echo fs.inotify.max_user_watches=524288 | sudo tee -a /etc/sysctl.conf
-sudo sysctl -p
-```
+All lab evidence comes from one machine: macOS on Apple Silicon (arm64), Docker 29.5.2 and Docker Compose v5.1.4 in a Rancher Desktop VM with 7.7 GiB of memory. Linux and Windows with WSL 2 are expected to work with the same commands. They were not validated, and neither was an Intel/AMD machine.
 
 :::
 
-:::warning[Environment creation fails with a cryptic timeout — check where you cloned]
+:::warning[Port 8000 (or another lab port) is already in use]
 
-If standing up the lab environment times out or hangs, the most common cause is a repo cloned **outside
-a VM-shared path**. If your runtime/platform runs in a lightweight VM (common on macOS and Windows),
-files are only shared into that VM from specific host paths — your home directory almost always, `/tmp`
-and system paths often not. Move the repo under your home directory and retry. (See the clone warning on
-the [Prerequisites](prerequisites.md) page.)
+**Symptom.** `./findesk up` or `./findesk reset` stops with `findesk: docker compose could not start FinDesk`, after printing the last lines of Compose's log (the full log is `.findesk-up.log` in the lab folder). Or it stops with `findesk: the app did not become healthy; run ./findesk logs` because another program answers on port 8000.
 
-:::
+**Cause.** The application publishes host port 8000. Some projects use more ports on your machine, all on `127.0.0.1`: 8120 (the token issuer, Projects 04 and 14), 8181 (the policy engine, from Project 03), 4000 (the gateway, Project 13) and 8100 (the pipeline's temporary second copy, Project 11).
 
-:::warning[Cannot connect to the runtime socket]
-
-If tools report they cannot connect to the platform/daemon socket (e.g. a "connection refused" or
-"cannot connect to ... .sock"), the underlying runtime is not running or its VM is still starting. Start
-it, wait for it to report ready, and re-run the probe. If a second, conflicting runtime is installed
-(two daemons fighting over one socket), quit the one this course does not use.
+**Fix.** Stop the program that holds the port, or an earlier copy of the lab (`./findesk down`), and run the command again. If you must keep the other program, the helper reads `FINDESK_PORT`, `FINDESK_IDP_PORT`, `FINDESK_OPA_PORT`, `FINDESK_GATEWAY_PORT` and, for Project 11, `FINDESK_UT_PORT` and `FINDESK_UT_PROJECT`. Set them in the shell before every `./findesk` command. The project pages write `localhost:8000` in their commands, so you replace the port there too. Project 04 is the exception: the token and server names in it are fixed as `localhost:8000` and `localhost:8120`, and a token for another name is refused with 401.
 
 :::
 
-:::warning[macOS: a stale binary shadows your install]
+:::warning[The first start takes a long time]
 
-An older copy in `/usr/local/bin` or a runtime's bundled shims (e.g. under `~/.rd/bin`) can shadow a tool
-you just installed. Check with `which -a <tool>`. If the fresh install is not first, put its directory
-first on `PATH` for your lab sessions (e.g. `export PATH="/opt/homebrew/bin:$PATH"` on Apple Silicon) and
-add it to your shell rc file.
+**Symptom.** The first `./findesk up` (or the first `./findesk reset pNN` of a project) prints `Building and starting FinDesk (the first build takes a few minutes)...` and then nothing for a while.
+
+**Cause.** The first run builds the application image and pulls the images it needs. Sizes the project pages state: the application image is about 700 MB on disk (about 200 MB compressed); the Project 04 token issuer image is about 150 MB to download; the Project 08 promptfoo image is about 220 MB compressed; the Project 11 scanner images are about 340 MB on disk and the pinned vulnerability database is about 150 MB to download (1.8 GB unpacked); the Project 13 LiteLLM gateway image is about 840 MB compressed (about 3.8 GB on disk); the Project 12 kind node image is 1.3 GB on disk. Each page says what it downloads under its first step. The time depends on your network. The validation runs used machines with the images already present, so we did not measure a cold start.
+
+**Fix.** Wait. To watch the progress, open a second terminal in the lab folder and run `tail -f .findesk-up.log`. If the command ends with an error, for example because the connection dropped, run it again. Later runs reuse what was built and take seconds.
+
+:::
+
+:::warning[Not enough memory for the Docker engine]
+
+**Symptom.** Project 13 or Project 12 starts slowly or does not become healthy. For Project 13 the gateway is the slow part.
+
+**Cause.** Docker runs inside a VM on macOS and on Windows, and that VM has a fixed share of your RAM. Projects 01 to 11 are small (FinDesk and its database use about 70 to 350 MB). In Project 13 the LiteLLM gateway uses about 1 GB of memory by itself, and the whole stack used about 1.1 GiB when the page was written. It takes 20 to 65 seconds to become healthy. Project 12 adds a Kubernetes cluster of about 1 GB and asks for about 4 GB free.
+
+**Fix.** Raise the memory limit of the Docker engine (Docker Desktop: Settings, Resources; Rancher Desktop: Preferences, Virtual Machine), then run the command again. Stop other stacks first with `./findesk down`.
+
+:::
+
+:::warning[Docker Compose is older than 2.20]
+
+**Symptom.** `docker compose version` prints a version below 2.20, or `docker: 'compose' is not a docker command`.
+
+**Cause.** The course uses the `docker compose` plugin, not the older `docker-compose` program, and the project pages state 2.20 as the minimum. The labs were validated with Compose v5.1.4.
+
+**Fix.** Update Docker Desktop, or install the Compose plugin as shown in [Install order](#install-order), then run the probe under [Verify your setup](#verify-your-setup) again.
+
+:::
+
+:::warning[Project 12: kind or kubectl is missing, or a cluster already exists]
+
+**Symptom.** A Project 12 command stops with `findesk: kind is not installed (see the Before you start section of the Project 12 page)`, or the same for `kubectl`. Or it prints `findesk: a kind cluster named findesk exists, and this lab did not create it ... Nothing was changed.`
+
+**Cause.** Project 12 is the only project that needs kind and kubectl. The second message means you already have a kind cluster called `findesk` that the lab did not make, so the lab leaves it alone.
+
+**Fix.** Install the two tools from [Project 12 only: kind and kubectl](#project-12-only-kind-and-kubectl). For the second message, run `export FINDESK_K8S_NAME=findesk-p12` and the command again.
+
+:::
+
+:::warning[A stale stack from another project]
+
+**Symptom.** A command or a checker fails in a way the page does not describe, right after you moved to a new project. Or the application answers with the files or data of the project you did before.
+
+**Cause.** The containers, the database volume and the edited files of the earlier project are still in place. Each project starts from its own checkpoint, but only when you put that checkpoint in place.
+
+**Fix.** Run `./findesk down`, then `./findesk reset pNN` with the number of the project you are starting (the page's first steps give the exact command). To remove everything the labs built, including images and volumes, run `./findesk clean`.
+
+:::
+
+:::warning[Environment creation fails with a cryptic timeout: check where you cloned]
+
+**Symptom.** Starting the lab hangs or times out, or a file the stack needs looks empty inside the container.
+
+**Cause.** If your Docker engine runs in a lightweight VM (common on macOS and Windows), only certain host folders are shared into that VM: your home directory almost always, `/tmp` and system paths often not. A repository cloned outside the shared folders can show a mounted file as an empty directory.
+
+**Fix.** Clone the repository under your home directory (see the clone warning on the [Prerequisites](prerequisites.md) page) and start again. We did not hit this in the validation runs; it follows from how these VMs share folders.
 
 :::

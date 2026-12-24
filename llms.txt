@@ -1,6 +1,6 @@
 # AI Security Engineering: LLMs, Agents, MCP & DevSecOps
 
-> Hands-on projects in LLM security, secure RAG, AI agents, SOC workflows, CI/CD and cloud infrastructure.
+> Hands-on projects in LLM security, secure RAG, AI agents, SOC workflows, CI/CD and runtime hardening on Docker and Kubernetes.
 
 ## Course
 

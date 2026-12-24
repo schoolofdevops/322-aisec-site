@@ -28,8 +28,12 @@ the exact per-tool requirements.
 | Free disk | 10 GB | 20 GB |
 | OS | macOS 13+, Windows 10/11 with WSL2, or a recent Linux (Ubuntu 22.04+, Fedora 39+) | — |
 
-Supported architectures: Apple Silicon (arm64) and Intel/AMD (amd64). On Windows, labs run **inside
-WSL2** (Ubuntu recommended) — a native PowerShell shell is not a supported lab shell.
+**Where the labs were validated.** Every project was written and run on one machine: macOS on Apple Silicon (arm64), with a
+Docker-compatible engine (Docker 29.5.2 and Docker Compose v5.1.4, in a Rancher Desktop VM with 7.7 GiB of memory). Linux
+and Windows with WSL 2 are expected to work with the same commands, because the labs use only Docker, Compose, `git`, `curl`
+and `jq`, but they were **not validated**. Neither was an Intel/AMD (amd64) machine. On Windows, run the labs **inside
+WSL 2** (Ubuntu recommended); a native PowerShell shell is not a lab shell. If something differs on your platform, the
+[Troubleshooting](environment.md#troubleshooting) section on the Environment page lists the failures we know.
 
 :::note[Project 12 only: two more tools and more free memory]
 
@@ -76,13 +80,13 @@ timeout because a mounted file silently becomes an empty directory inside the VM
 ```text
 322-aisec-labs/
 └── labs/
-    ├── findesk/   # the FinDesk application, used by every project from Module 2 on
+    ├── findesk/   # the FinDesk application, its checkpoints and checks; used by every project from Module 2 on
     ├── m1/        # Module 1: the architecture, the worksheet and the reference threat model
-    └── m2/        # Module 2: the checks for Project 01
+    ├── m2/ ...    # Modules 2 to 15: the checks of Projects 01 to 14 (checks.json, optional.checks.json)
+    └── skills/    # one agent skill per module (see INDEX.md)
 ```
 
-Each module adds its own folder when it is published. The [course roadmap](../roadmap.md) shows what is available.
-
+The repository holds every module, folders `m1` to `m15` and `findesk`. The [course roadmap](../roadmap.md) lists them.
 
 ## Next step
 

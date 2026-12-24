@@ -76,7 +76,7 @@ Old rules still hold.
 - **Identity:** every request comes from a known user or service, never just "the assistant".
 - **Least privilege:** each identity gets only the access its task needs.
 
-Two ideas carry the course: first, **the model cannot be the control**. A system prompt (the standing instructions you give the model) that says "never refund more than 100" is a request, and a model can be talked out of a request. second, **authorization lives outside the model** (authorization means checking what this user may do): the refund API checks who is asking and how much, whatever the model said.
+Two ideas carry the course: first, **the model cannot be the control**. A system prompt (the standing instructions you give the model) that says "never refund more than 100" is a request, and a model can be talked out of a request. Second, **authorization lives outside the model** (authorization means checking what this user may do): the refund API checks who is asking and how much, whatever the model said.
 
 ## AI failure modes: prompt injection, information leakage, unsafe outputs
 

@@ -1,8 +1,8 @@
 # Introduction
 
-> Hands-on projects in LLM security, secure RAG, AI agents, SOC workflows, CI/CD and cloud infrastructure. — by Gourav Shah, School of DevOps & AI.
+> Hands-on projects in LLM security, secure RAG, AI agents, SOC workflows, CI/CD and runtime hardening on Docker and Kubernetes. — by Gourav Shah, School of DevOps & AI.
 
-One AI security engineering bootcamp that grows over time. It starts with a conceptual introduction to AI security and threat modeling, then continues topic by topic. Each topic has a crisp lesson and a hands-on project in which the learner investigates a realistic failure, implements a control and verifies it with checks that test enforcement: the prohibited outcome is blocked and the permitted work still succeeds. The course covers LLM and RAG security, agents and MCP, AI-assisted SOC and incident response, software supply chains, DevSecOps and runtime security.
+One AI security engineering bootcamp in 15 modules. It starts with a conceptual introduction to AI security and threat modeling, then continues topic by topic. Each topic has a crisp lesson and a hands-on project in which the learner investigates a realistic failure, implements a control and verifies it with checks that test enforcement: the prohibited outcome is blocked and the permitted work still succeeds. The course covers LLM and RAG security, agents and MCP, AI-assisted SOC and incident response, software supply chains, DevSecOps and runtime security.
 
 ## Who this is for
 
@@ -28,7 +28,7 @@ DevOps, platform, cloud and security engineers, and software engineers who build
 | M14 | Model API Misuse Detection and Usage Limits | Project 13 |
 | M15 | Financial-Services AI Security Assessment | Project 14 |
 
-The course grows. The [course roadmap](roadmap.md) shows which modules are available now and which are planned.
+All 15 modules are available. The [course roadmap](roadmap.md) lists them and records every change to the course.
 
 ## How to use this course
 
